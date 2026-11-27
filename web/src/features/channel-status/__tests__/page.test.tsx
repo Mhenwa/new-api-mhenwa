@@ -35,6 +35,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AxiosAdapter } from 'axios'
+import i18next from 'i18next'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -98,6 +99,8 @@ const monitorResponse = {
         probe_token_id: 21,
         interval_seconds: 300,
         timeout_seconds: 30,
+        probe_protocol: 'chat_completions',
+        max_output_tokens: 8,
       },
     ],
     groups: ['standard', 'premium'],
@@ -166,6 +169,127 @@ function renderAdminPage(protectedRoute = false, strictMode = false) {
 }
 
 describe('channel status settings page', () => {
+  it('saves the selected probe protocol and enlarged output budget', async () => {
+    const selected = {
+      ...monitorResponse.data.targets[0],
+      probe_protocol: 'responses',
+      max_output_tokens: 64,
+    }
+    vi.mocked(api.get).mockResolvedValueOnce({ data: monitorResponse } as never)
+    vi.mocked(api.put).mockResolvedValueOnce({
+      data: {
+        ...monitorResponse,
+        data: { ...monitorResponse.data, targets: [selected] },
+      },
+    } as never)
+    const user = userEvent.setup()
+    renderAdminPage()
+
+    const budget = await screen.findByRole('spinbutton', {
+      name: 'Maximum output tokens 1',
+    })
+    await user.click(screen.getByRole('combobox', { name: 'Probe protocol 1' }))
+    await user.click(await screen.findByRole('option', { name: 'Responses' }))
+    await user.clear(budget)
+    await user.type(budget, '64')
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(
+        '/api/admin/channel-status/targets',
+        { targets: [selected] },
+        { skipBusinessError: true, skipErrorHandler: true }
+      )
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'Probe protocol 1' })
+    ).toHaveTextContent('Responses')
+    expect(budget).toHaveValue(64)
+  })
+
+  it('moves an entire group with its models and saves the resulting display order', async () => {
+    const first = monitorResponse.data.targets[0]
+    const premium = {
+      ...first,
+      group: 'premium',
+      model: 'mhenwa-pro',
+      probe_token_id: 23,
+    }
+    const reasoner = { ...first, model: 'mhenwa-reasoner', probe_token_id: 22 }
+    const loaded = {
+      ...monitorResponse,
+      data: { ...monitorResponse.data, targets: [first, premium, reasoner] },
+    }
+    const ordered = [
+      { ...premium, max_output_tokens: 256 },
+      first,
+      reasoner,
+    ].map((target) => ({
+      ...target,
+      probe_protocol: 'chat_completions',
+      max_output_tokens: target.max_output_tokens,
+    }))
+    vi.mocked(api.get).mockResolvedValueOnce({ data: loaded } as never)
+    vi.mocked(api.put).mockResolvedValueOnce({
+      data: { ...loaded, data: { ...loaded.data, targets: ordered } },
+    } as never)
+    const user = userEvent.setup()
+    renderAdminPage()
+
+    const draftBudget = await screen.findByRole('spinbutton', {
+      name: 'Maximum output tokens 2',
+    })
+    await user.clear(draftBudget)
+    await user.type(draftBudget, '256')
+    const move = screen.getByRole('button', { name: 'Move premium up' })
+    move.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('combobox', { name: 'Group 1' })).toHaveTextContent(
+      'premium'
+    )
+    expect(screen.getByRole('combobox', { name: 'Model 2' })).toHaveTextContent(
+      'mhenwa-chat'
+    )
+    expect(screen.getByRole('combobox', { name: 'Model 3' })).toHaveTextContent(
+      'mhenwa-reasoner'
+    )
+    expect(
+      screen.getByRole('button', { name: 'Move premium up' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Move standard down' })
+    ).toBeDisabled()
+    const handle = screen.getByRole('button', {
+      name: 'Drag premium to reorder',
+    })
+    handle.focus()
+    await user.keyboard('{ArrowDown}')
+    expect(handle).toHaveFocus()
+    expect(screen.getByRole('combobox', { name: 'Group 3' })).toHaveTextContent(
+      'premium'
+    )
+    await user.keyboard('{ArrowUp}')
+    expect(handle).toHaveFocus()
+    expect(
+      screen.getByRole('button', { name: 'Drag premium to reorder' })
+    ).toBe(handle)
+    expect(screen.getByRole('combobox', { name: 'Group 1' })).toHaveTextContent(
+      'premium'
+    )
+    expect(
+      screen.getByRole('spinbutton', { name: 'Maximum output tokens 1' })
+    ).toHaveValue(256)
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(
+        '/api/admin/channel-status/targets',
+        { targets: ordered },
+        { skipBusinessError: true, skipErrorHandler: true }
+      )
+    )
+  })
+
   it('loads settings through the real HTTP client when StrictMode cancels and restarts its first request', async () => {
     const adapter = vi.fn<AxiosAdapter>(async (config) => ({
       data: monitorResponse,
@@ -325,6 +449,8 @@ describe('channel status settings page', () => {
       probe_token_id: 24,
       interval_seconds: 300,
       timeout_seconds: 30,
+      probe_protocol: 'chat_completions',
+      max_output_tokens: 8,
     }
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {
@@ -359,6 +485,9 @@ describe('channel status settings page', () => {
     expect(group).toHaveDisplayValue('standard')
     expect(model).toHaveDisplayValue('mhenwa-chat')
     expect(key).toHaveDisplayValue('chat probe')
+    expect(
+      screen.getByRole('combobox', { name: 'Probe protocol 1' })
+    ).toHaveDisplayValue('Chat Completions')
     await user.selectOptions(model, 'mhenwa-reasoner')
     expect(key).toHaveValue('22')
     await user.selectOptions(group, 'premium')
@@ -481,6 +610,17 @@ describe('channel status settings page', () => {
     ],
     ['Timeout (seconds) 1', '4', 'Timeout must be between 5 and 120 seconds'],
     ['Timeout (seconds) 1', '121', 'Timeout must be between 5 and 120 seconds'],
+    [
+      'Maximum output tokens 1',
+      '0',
+      'Output limit must be between 1 and 4096 tokens',
+    ],
+    [
+      'Maximum output tokens 1',
+      '4097',
+      'Output limit must be between 1 and 4096 tokens',
+    ],
+    ['Maximum output tokens 1', '1.5', 'Enter a whole number of tokens'],
   ])(
     'blocks saving %s=%s and shows its field validation',
     async (name, value, message) => {
@@ -555,6 +695,15 @@ describe('channel status settings page', () => {
     ).toBeDisabled()
     expect(input).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add route' })).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'Drag standard to reorder' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('combobox', { name: 'Probe protocol 1' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('spinbutton', { name: 'Maximum output tokens 1' })
+    ).toBeDisabled()
     expect(api.put).toHaveBeenCalledWith(
       '/api/admin/channel-status/targets',
       { targets: saved.data.targets },
@@ -840,6 +989,54 @@ afterEach(() => {
 })
 
 describe('channel status page', () => {
+  it('preserves configured group order in cards and table across language changes', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        ...statusResponse,
+        data: {
+          ...statusResponse.data,
+          targets: [
+            {
+              ...statusResponse.data.targets[0],
+              group: 'z-last-alphabetically',
+            },
+            {
+              ...statusResponse.data.targets[0],
+              group: 'a-first-alphabetically',
+            },
+          ],
+        },
+      },
+    } as never)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('article', {
+      name: 'z-last-alphabetically / mhenwa-chat',
+    })
+    expect(
+      screen
+        .getAllByRole('article')
+        .map((card) => card.getAttribute('aria-label'))
+    ).toEqual([
+      'z-last-alphabetically / mhenwa-chat',
+      'a-first-alphabetically / mhenwa-chat',
+    ])
+    await act(async () => {
+      await i18next.changeLanguage('zh-TW')
+    })
+    expect(screen.getAllByRole('article')[0]).toHaveAttribute(
+      'aria-label',
+      'z-last-alphabetically / mhenwa-chat'
+    )
+    await user.click(screen.getByRole('button', { name: 'Table view' }))
+    const rows = within(screen.getByRole('table')).getAllByRole('row')
+    expect(within(rows[1]).getByText('z-last-alphabetically')).toBeVisible()
+    expect(within(rows[2]).getByText('a-first-alphabetically')).toBeVisible()
+    await act(async () => {
+      await i18next.changeLanguage('en')
+    })
+  })
+
   it('shows all monitored routes together and supports searching without status filters', async () => {
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {

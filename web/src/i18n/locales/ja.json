@@ -7453,6 +7453,14 @@
     "High latency": "高遅延",
     "Latency data is incomplete or latency is high.": "遅延データが不足しているか、遅延が高くなっています。",
     "Try another search.": "別の検索語をお試しください。",
-    "View group status": "グループの状態を見る"
+    "View group status": "グループの状態を見る",
+    "Probe protocol": "監視プロトコル",
+    "Maximum output tokens": "最大出力トークン数",
+    "Select a valid probe protocol": "有効な監視プロトコルを選択してください",
+    "Enter a whole number of tokens": "トークン数を整数で入力してください",
+    "Output limit must be between 1 and 4096 tokens": "出力上限は1〜4096トークンにしてください",
+    "Service status group order": "サービス状態のグループ順序",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "グループをドラッグするか矢印で並べ替えます。保存するとサービス状態ページに反映され、同じグループのモデルは一緒に移動します。",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "出力上限には推論トークンも含まれます。推論モデルでは上限を増やしてください。課金は実際の使用量に基づきます。"
   }
 }

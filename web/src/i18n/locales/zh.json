@@ -7454,6 +7454,14 @@
     "A fallback probe runs after the maximum idle interval without a completed real request or probe, provided no real request is active.": "超过最大空闲间隔没有已完成的真实请求或探测，且没有进行中的真实请求时，执行兜底探测。",
     "High latency": "高延迟",
     "Latency data is incomplete or latency is high.": "时延数据不足或延迟较高。",
-    "Try another search.": "请尝试其他搜索词。"
+    "Try another search.": "请尝试其他搜索词。",
+    "Probe protocol": "探测协议",
+    "Maximum output tokens": "最大输出 Token",
+    "Select a valid probe protocol": "请选择有效的探测协议",
+    "Enter a whole number of tokens": "请输入整数 Token 数",
+    "Output limit must be between 1 and 4096 tokens": "输出上限须为 1 到 4096 Token",
+    "Service status group order": "服务状态分组顺序",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "拖动分组或使用上下按钮调整。保存后应用到服务状态页，同组模型会一起移动。",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "输出上限包含思考 Token。思考模型可适当提高上限，按实际用量计费。"
   }
 }

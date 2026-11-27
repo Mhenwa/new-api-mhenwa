@@ -7453,6 +7453,14 @@
     "High latency": "Độ trễ cao",
     "Latency data is incomplete or latency is high.": "Dữ liệu độ trễ chưa đầy đủ hoặc độ trễ cao.",
     "Try another search.": "Thử tìm kiếm khác.",
-    "View group status": "Xem trạng thái nhóm"
+    "View group status": "Xem trạng thái nhóm",
+    "Probe protocol": "Giao thức thăm dò",
+    "Maximum output tokens": "Số token đầu ra tối đa",
+    "Select a valid probe protocol": "Chọn giao thức thăm dò hợp lệ",
+    "Enter a whole number of tokens": "Nhập số token nguyên",
+    "Output limit must be between 1 and 4096 tokens": "Giới hạn đầu ra phải từ 1 đến 4096 token",
+    "Service status group order": "Thứ tự nhóm trên trang trạng thái",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Kéo các nhóm hoặc dùng nút mũi tên. Sau khi lưu, thứ tự này áp dụng cho trang trạng thái và các mô hình cùng nhóm sẽ di chuyển cùng nhau.",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Giới hạn bao gồm token suy luận. Tăng giới hạn cho mô hình suy luận; chỉ tính phí theo mức sử dụng thực tế."
   }
 }

@@ -29,6 +29,8 @@ func TestLoadTargetsUsesDatabaseOptionOverEnvironment(t *testing.T) {
 	assert.Equal(t, "database-group", targets[0].Group)
 	assert.Equal(t, 300, targets[0].IntervalSeconds)
 	assert.Equal(t, 30, targets[0].TimeoutSeconds)
+	assert.Equal(t, ProbeProtocolChatCompletions, targets[0].ProbeProtocol)
+	assert.Equal(t, 8, targets[0].MaxOutputTokens)
 	assert.True(t, IsConfigured())
 }
 
@@ -93,6 +95,9 @@ func TestValidateTargetsRejectsInvalidConfiguration(t *testing.T) {
 		{"long timeout", `[{"group":"default","model":"test","probe_token_id":1,"timeout_seconds":121}]`},
 		{"duplicate target", `[{"group":"default","model":"test","probe_token_id":1},{"group":" default ","model":"test","probe_token_id":2}]`},
 		{"reused token", `[{"group":"default","model":"test","probe_token_id":1},{"group":"default","model":"other","probe_token_id":1}]`},
+		{"unsupported protocol", `[{"group":"default","model":"test","probe_token_id":1,"probe_protocol":"messages"}]`},
+		{"negative output limit", `[{"group":"default","model":"test","probe_token_id":1,"max_output_tokens":-1}]`},
+		{"excessive output limit", `[{"group":"default","model":"test","probe_token_id":1,"max_output_tokens":4097}]`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var targets []Target
@@ -100,4 +105,20 @@ func TestValidateTargetsRejectsInvalidConfiguration(t *testing.T) {
 			require.Error(t, ValidateTargets(targets))
 		})
 	}
+}
+
+func TestValidateTargetsPreservesConfiguredOrderAndPerTargetProbeSettings(t *testing.T) {
+	var targets []Target
+	require.NoError(t, common.UnmarshalJsonStr(`[
+		{"group":"z-last-alphabetically","model":"responses-only","probe_token_id":1,"probe_protocol":"responses","max_output_tokens":64},
+		{"group":"a-first-alphabetically","model":"chat-model","probe_token_id":2,"probe_protocol":"chat_completions","max_output_tokens":4096},
+		{"group":"minimum","model":"chat-model","probe_token_id":3,"max_output_tokens":1}
+	]`, &targets))
+	require.NoError(t, ValidateTargets(targets))
+	assert.Equal(t, "z-last-alphabetically", targets[0].Group)
+	assert.Equal(t, ProbeProtocolResponses, targets[0].ProbeProtocol)
+	assert.Equal(t, 64, targets[0].MaxOutputTokens)
+	assert.Equal(t, "a-first-alphabetically", targets[1].Group)
+	assert.Equal(t, 4096, targets[1].MaxOutputTokens)
+	assert.Equal(t, 1, targets[2].MaxOutputTokens)
 }

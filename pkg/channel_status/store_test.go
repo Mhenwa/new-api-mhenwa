@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -90,12 +91,17 @@ func TestProbeStreamReadsUsageAfterFinishReason(t *testing.T) {
 		{"trailing usage", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n\ndata: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[],\"usage\":{\"completion_tokens\":8}}\n\ndata: [DONE]\n\n", 8, ""},
 		{"finish reason and EOF", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":2}}\n", 2, ""},
 		{"reasoning before text", "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":3}}\n", 3, ""},
+		{"multiline Chat event with CRLF", "data: {\r\ndata: \"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\r\ndata: \"usage\":{\"completion_tokens\":2}\r\ndata: }\r\n\r\ndata: [DONE]\r\n\r\n", 2, ""},
 		{"missing terminal", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"}}]}\n", 0, "without a valid terminal"},
 		{"malformed trailing chunk", "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}\ndata: invalid\ndata: [DONE]\n", 0, "without a valid terminal"},
 		{"terminal without output", "data: [DONE]\n", 0, "without text output"},
+		{"thinking exhausted short budget", "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"thinking\"},\"finish_reason\":\"length\"}],\"usage\":{\"completion_tokens\":8}}\n\ndata: [DONE]\n\n", 8, "without text output"},
+		{"error after content", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"error\":{\"message\":\"upstream failed\"}}\n\ndata: [DONE]\n\n", 0, "reported an error"},
+		{"typed error after content", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: {\"type\":\"error\",\"message\":\"upstream failed\"}\n\ndata: [DONE]\n\n", 0, "reported an error"},
+		{"failed finish after content", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":\"error\"}]}\n\ndata: [DONE]\n\n", 0, "unsuccessful finish"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			measurement, err := readProbeStream(strings.NewReader(test.stream))
+			measurement, err := readProbeStream(strings.NewReader(test.stream), ProbeProtocolChatCompletions)
 			if test.wantError != "" {
 				require.ErrorContains(t, err, test.wantError)
 				return
@@ -117,6 +123,195 @@ func testTarget() Target {
 		panic("test target configuration is invalid")
 	}
 	return targets[0]
+}
+
+func TestProbeRequestUsesConfiguredProtocolAndOutputBudget(t *testing.T) {
+	for _, test := range []struct {
+		name, protocol, path, tokenField string
+		limit                            int
+	}{
+		{"legacy chat defaults", "", "/v1/chat/completions", "max_tokens", 0},
+		{"deepseek needs room to finish thinking", ProbeProtocolChatCompletions, "/v1/chat/completions", "max_tokens", 64},
+		{"responses only upstream", ProbeProtocolResponses, "/v1/responses", "max_output_tokens", 64},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var captured map[string]any
+			var capturedPath, capturedAuth string
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				capturedPath, capturedAuth = r.URL.Path, r.Header.Get("Authorization")
+				if err := common.DecodeJson(r.Body, &captured); err != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				if test.protocol == ProbeProtocolResponses {
+					_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"output_tokens\":15}}}\n\n")
+					return
+				}
+				_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":15}}\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			address, err := url.Parse(server.URL)
+			require.NoError(t, err)
+			target := Target{Group: "protected", Model: "probe-model", ProbeTokenID: 42, ProbeProtocol: test.protocol, MaxOutputTokens: test.limit}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			request, err := newProbeRequest(ctx, target, address.Port(), "synthetic-test-key")
+			require.NoError(t, err)
+			response, err := server.Client().Do(request)
+			require.NoError(t, err)
+			defer response.Body.Close()
+			measurement, err := readProbeStream(response.Body, test.protocol)
+			require.NoError(t, err)
+			assert.Equal(t, test.path, capturedPath)
+			assert.Equal(t, "Bearer synthetic-test-key", capturedAuth)
+			assert.Equal(t, "probe-model", captured["model"])
+			assert.Equal(t, true, captured["stream"])
+			limit := test.limit
+			if limit == 0 {
+				limit = 8
+			}
+			assert.EqualValues(t, limit, captured[test.tokenField])
+			if test.protocol == ProbeProtocolResponses {
+				assert.Contains(t, captured, "input")
+				assert.NotContains(t, captured, "messages")
+				assert.NotContains(t, captured, "max_tokens")
+				assert.NotContains(t, captured, "stream_options")
+			} else {
+				assert.Contains(t, captured, "messages")
+				assert.Equal(t, map[string]any{"include_usage": true}, captured["stream_options"])
+				assert.NotContains(t, captured, "input")
+				assert.NotContains(t, captured, "max_output_tokens")
+			}
+			assert.Equal(t, 1, calls)
+			assert.EqualValues(t, 15, measurement.completionTokens)
+			assert.False(t, measurement.firstContentAt.IsZero())
+		})
+	}
+}
+
+func TestResponsesProbeRequiresCompletedResponseAndVisibleText(t *testing.T) {
+	text := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n"
+	completed := "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"output_tokens\":15}}}\n\n"
+	for _, test := range []struct {
+		name, stream, wantError string
+	}{
+		{"completed without DONE", text + completed, ""},
+		{"completed with DONE", text + completed + "data: [DONE]\n\n", ""},
+		{"named events without JSON type", "event: response.output_text.delta\ndata: {\"delta\":\"OK\"}\n\nevent: response.completed\ndata: {\"response\":{\"status\":\"completed\",\"usage\":{\"output_tokens\":15}}}\n\n", ""},
+		{"multiline Responses event with CRLF", "event: response.output_text.delta\r\ndata: {\r\ndata: \"delta\":\"OK\"\r\ndata: }\r\n\r\nevent: response.completed\r\ndata: {\r\ndata: \"response\":{\"status\":\"completed\",\r\ndata: \"usage\":{\"output_tokens\":15}}\r\ndata: }\r\n\r\n", ""},
+		{"compatible response done", text + strings.Replace(completed, "response.completed", "response.done", 1), ""},
+		{"truncated before final event", text, "without a valid terminal"},
+		{"DONE is not a Responses success event", text + "data: [DONE]\n\n", "without a valid terminal"},
+		{"only reasoning before completed", "data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"thinking\"}\n\n" + completed, "without text output"},
+		{"failed after partial text", text + "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\"}}\n\n", "unsuccessful response"},
+		{"incomplete after partial text", text + "data: {\"type\":\"response.incomplete\",\"response\":{\"status\":\"incomplete\"}}\n\n", "unsuccessful response"},
+		{"canceled after partial text", text + "data: {\"type\":\"response.cancelled\"}\n\n", "unsuccessful response"},
+		{"explicit stream error", text + "data: {\"type\":\"error\",\"error\":{\"message\":\"upstream failed\"}}\n\n" + completed, "reported an error"},
+		{"contradictory completed status", text + strings.Replace(completed, "\"status\":\"completed\"", "\"status\":\"failed\"", 1), "unsuccessful response"},
+		{"completed without response object", text + "data: {\"type\":\"response.completed\"}\n\n", "unsuccessful response"},
+		{"malformed frame before completed", text + "data: invalid\n\n" + completed, "without a valid terminal"},
+		{"null frame before completed", text + "data: null\n\n" + completed, "without a valid terminal"},
+		{"oversized frame", text + "data: {\"padding\":\"" + strings.Repeat("x", 65536) + "\"}\n\n" + completed, "stream read failed"},
+		{"many short data fields exceed event bound", text + strings.Repeat("data: "+strings.Repeat(" ", 1024)+"\n", 65) + "\n" + completed, "stream read failed"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			measurement, err := readProbeStream(strings.NewReader(test.stream), ProbeProtocolResponses)
+			if test.wantError != "" {
+				require.ErrorContains(t, err, test.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.False(t, measurement.firstContentAt.IsZero())
+			assert.EqualValues(t, 15, measurement.completionTokens)
+			first, _, _ := measurement.outputWindow.Snapshot()
+			assert.False(t, first.IsZero())
+		})
+	}
+}
+
+type probeKeepaliveReader struct {
+	content          *strings.Reader
+	readPastTerminal bool
+}
+
+func (reader *probeKeepaliveReader) Read(buffer []byte) (int, error) {
+	if reader.content.Len() == 0 {
+		reader.readPastTerminal = true
+		return 0, errors.New("connection remains alive after completed response")
+	}
+	return reader.content.Read(buffer)
+}
+
+func TestResponsesProbeReturnsAtCompletedEventWithoutWaitingForConnectionClose(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		prefix    string
+		wantError string
+	}{
+		{"successful terminal", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n", ""},
+		{"malformed event before terminal", "data: invalid\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n", "without a valid terminal"},
+		{"no text before terminal", "", "without text output"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reader := &probeKeepaliveReader{content: strings.NewReader(test.prefix + "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"output_tokens\":15}}}\n\n")}
+			measurement, err := readProbeStream(reader, ProbeProtocolResponses)
+			if test.wantError != "" {
+				require.ErrorContains(t, err, test.wantError)
+			} else {
+				require.NoError(t, err)
+				assert.EqualValues(t, 15, measurement.completionTokens)
+			}
+			assert.False(t, reader.readPastTerminal, "successful Responses terminal must finish without another body read")
+		})
+	}
+}
+
+func TestProbeRequestRejectsInvalidSettingsBeforeSending(t *testing.T) {
+	for _, target := range []Target{
+		{Group: "protected", Model: "model", ProbeTokenID: 42, ProbeProtocol: "messages", MaxOutputTokens: 64},
+		{Group: "protected", Model: "model", ProbeTokenID: 42, ProbeProtocol: ProbeProtocolResponses, MaxOutputTokens: -1},
+		{Group: "protected", Model: "model", ProbeTokenID: 42, ProbeProtocol: ProbeProtocolResponses, MaxOutputTokens: 4097},
+	} {
+		request, err := newProbeRequest(context.Background(), target, "3000", "synthetic-test-key")
+		require.Error(t, err)
+		assert.Nil(t, request)
+	}
+}
+
+func TestProbeContextCancellationClosesUnfinishedStreamWithoutRetry(t *testing.T) {
+	canceled := make(chan struct{})
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		close(canceled)
+	}))
+	defer server.Close()
+	address, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	request, err := newProbeRequest(ctx, Target{Group: "protected", Model: "model", ProbeTokenID: 42,
+		ProbeProtocol: ProbeProtocolResponses, MaxOutputTokens: 64}, address.Port(), "synthetic-test-key")
+	require.NoError(t, err)
+	response, err := server.Client().Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	cancel()
+	_, err = readProbeStream(response.Body, ProbeProtocolResponses)
+	require.ErrorContains(t, err, "stream read failed")
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("canceled probe did not close its backend request")
+	}
+	assert.Equal(t, 1, calls)
 }
 
 func TestRequestMarkerLifecycleAndProbeCancellation(t *testing.T) {

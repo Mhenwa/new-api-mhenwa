@@ -36,7 +36,8 @@ type AutoGroupOrderItemProps = {
   leading?: ReactNode
   children?: ReactNode
   onMove: (index: number, direction: 'up' | 'down') => void
-  onRemove: (group: string) => void
+  onRemove?: (group: string) => void
+  disabled?: boolean
 }
 
 export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
@@ -44,10 +45,12 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
   const dragControls = useDragControls()
 
   const handleDragStart = (event: PointerEvent<HTMLButtonElement>) => {
+    if (props.disabled) return
     dragControls.start(event)
   }
 
   const handleDragKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (props.disabled) return
     if (event.key === 'ArrowUp') {
       event.preventDefault()
       props.onMove(props.index, 'up')
@@ -64,6 +67,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
       dragListener={false}
       dragMomentum={false}
       dragControls={dragControls}
+      drag={props.disabled ? false : 'y'}
       className='bg-background relative flex min-w-0 items-center gap-2 rounded-lg border p-2'
     >
       <Button
@@ -75,6 +79,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
         title={t('Drag {{group}} to reorder', { group: props.group })}
         onPointerDown={handleDragStart}
         onKeyDown={handleDragKeyDown}
+        disabled={props.disabled}
       >
         <HugeiconsIcon icon={Drag01Icon} strokeWidth={2} aria-hidden='true' />
       </Button>
@@ -93,7 +98,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
           type='button'
           variant='ghost'
           size='icon-sm'
-          disabled={props.index === 0}
+          disabled={props.disabled || props.index === 0}
           aria-label={t('Move {{group}} up', { group: props.group })}
           onClick={() => props.onMove(props.index, 'up')}
         >
@@ -107,7 +112,7 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
           type='button'
           variant='ghost'
           size='icon-sm'
-          disabled={props.index === props.count - 1}
+          disabled={props.disabled || props.index === props.count - 1}
           aria-label={t('Move {{group}} down', { group: props.group })}
           onClick={() => props.onMove(props.index, 'down')}
         >
@@ -117,19 +122,22 @@ export function AutoGroupOrderItem(props: AutoGroupOrderItemProps) {
             aria-hidden='true'
           />
         </Button>
-        <Button
-          type='button'
-          variant='ghost'
-          size='icon-sm'
-          aria-label={t('Remove {{group}}', { group: props.group })}
-          onClick={() => props.onRemove(props.group)}
-        >
-          <HugeiconsIcon
-            icon={Cancel01Icon}
-            strokeWidth={2}
-            aria-hidden='true'
-          />
-        </Button>
+        {props.onRemove && (
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon-sm'
+            aria-label={t('Remove {{group}}', { group: props.group })}
+            onClick={() => props.onRemove?.(props.group)}
+            disabled={props.disabled}
+          >
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              strokeWidth={2}
+              aria-hidden='true'
+            />
+          </Button>
+        )}
       </div>
     </Reorder.Item>
   )

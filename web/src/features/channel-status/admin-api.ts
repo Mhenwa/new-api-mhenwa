@@ -6,6 +6,8 @@ export type ChannelStatusMonitorTarget = {
   probe_token_id: number
   interval_seconds: number
   timeout_seconds: number
+  probe_protocol?: 'chat_completions' | 'responses'
+  max_output_tokens?: number
 }
 
 export type ChannelStatusProbeToken = {

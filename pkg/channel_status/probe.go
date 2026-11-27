@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,8 +24,6 @@ import (
 	"github.com/go-redis/redis/v8"
 )
 
-const maxProbeOutputTokens = 8
-
 var errProbeCanceledByReal = errors.New("probe canceled by real request")
 
 var releaseProbeLockScript = redis.NewScript(`
@@ -35,6 +34,9 @@ return 0
 `)
 
 type streamChunk struct {
+	Type    string          `json:"type"`
+	Delta   string          `json:"delta"`
+	Error   json.RawMessage `json:"error"`
 	Choices []struct {
 		Delta struct {
 			Content string `json:"content"`
@@ -44,6 +46,13 @@ type streamChunk struct {
 	Usage struct {
 		CompletionTokens int64 `json:"completion_tokens"`
 	} `json:"usage"`
+	Response *struct {
+		Status string          `json:"status"`
+		Error  json.RawMessage `json:"error"`
+		Usage  struct {
+			OutputTokens int64 `json:"output_tokens"`
+		} `json:"usage"`
+	} `json:"response"`
 }
 
 func ProbeAll(ctx context.Context) error {
@@ -168,28 +177,15 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 	if _, err := strconv.Atoi(port); err != nil {
 		return sample, errors.New("local API port is invalid")
 	}
-	endpoint := (&url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", port), Path: "/v1/chat/completions"}).String()
-	body, err := common.Marshal(map[string]any{
-		"model":          target.Model,
-		"messages":       []map[string]string{{"role": "user", "content": "Reply with one short word: OK"}},
-		"stream":         true,
-		"stream_options": map[string]bool{"include_usage": true},
-		"max_tokens":     maxProbeOutputTokens,
-	})
-	if err != nil {
-		return sample, err
-	}
 	requestCtx, cancel := context.WithTimeout(parent, time.Duration(target.TimeoutSeconds)*time.Second)
 	defer cancel()
 	stopCancellationPoll := make(chan struct{})
 	go pollProbeCancellation(requestCtx, cancel, redisKey(target.Group, target.Model, "probe-cancel"), lockValue, stopCancellationPoll)
 	defer close(stopCancellationPoll)
-	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(body))
+	request, err := newProbeRequest(requestCtx, target, port, token.Key)
 	if err != nil {
 		return sample, err
 	}
-	request.Header.Set("Authorization", "Bearer "+token.Key)
-	request.Header.Set("Content-Type", "application/json")
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return sample, errors.New("default HTTP transport is unavailable")
@@ -226,7 +222,7 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 		return sample, fmt.Errorf("probe returned HTTP %d", response.StatusCode)
 	}
 
-	measurement, err := readProbeStream(response.Body)
+	measurement, err := readProbeStream(response.Body, target.ProbeProtocol)
 	finished := time.Now()
 	sample.ObservedAt = finished.Unix()
 	sample.OrderMS = finished.UnixMilli()
@@ -243,55 +239,176 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 	return sample, nil
 }
 
+// The request uses the normal authenticated relay, preserving the configured
+// group routing and protocol instead of directly testing a selected channel.
+func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) (*http.Request, error) {
+	targets := []Target{target}
+	if err := ValidateTargets(targets); err != nil {
+		return nil, err
+	}
+	target = targets[0]
+	path := "/v1/chat/completions"
+	body := map[string]any{
+		"model": target.Model, "stream": true,
+		"messages":       []map[string]string{{"role": "user", "content": "Reply with one short word: OK"}},
+		"stream_options": map[string]bool{"include_usage": true},
+		"max_tokens":     target.MaxOutputTokens,
+	}
+	if target.ProbeProtocol == ProbeProtocolResponses {
+		path = "/v1/responses"
+		body = map[string]any{
+			"model": target.Model, "stream": true,
+			"input":             []map[string]string{{"role": "user", "content": "Reply with one short word: OK"}},
+			"max_output_tokens": target.MaxOutputTokens,
+		}
+	}
+	encoded, err := common.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	endpoint := (&url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", port), Path: path}).String()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Authorization", "Bearer "+tokenKey)
+	request.Header.Set("Content-Type", "application/json")
+	return request, nil
+}
+
 type probeStreamMeasurement struct {
 	firstContentAt   time.Time
 	completionTokens int64
 	outputWindow     *streamOutputWindow
+	sawTerminal      bool
 }
 
-func readProbeStream(body io.Reader) (probeStreamMeasurement, error) {
+func readProbeStream(body io.Reader, protocol string) (probeStreamMeasurement, error) {
+	const maxEventBytes = 64 * 1024
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 4096), 64*1024)
+	scanner.Buffer(make([]byte, 4096), maxEventBytes)
 	measurement := probeStreamMeasurement{outputWindow: &streamOutputWindow{}}
-	sawTerminal := false
-	malformedChunk := false
+	var data strings.Builder
+	namedEvent := ""
+	eventBytes := 0
+	hasData := false
+	complete := false
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
-		if data == "[DONE]" {
-			sawTerminal = true
-			break
-		}
-		var chunk streamChunk
-		if err := common.UnmarshalJsonStr(data, &chunk); err != nil {
-			malformedChunk = true
-			continue
-		}
-		at := time.Now()
-		measurement.outputWindow.Observe([]byte(data), at)
-		measurement.completionTokens = max(measurement.completionTokens, chunk.Usage.CompletionTokens)
-		for _, choice := range chunk.Choices {
-			if choice.Delta.Content != "" && measurement.firstContentAt.IsZero() {
-				measurement.firstContentAt = at
+		line := scanner.Text() // ScanLines accepts both LF and CRLF.
+		if line == "" {
+			if hasData {
+				var err error
+				complete, err = measurement.inspectEvent(data.String(), namedEvent, protocol)
+				if err != nil {
+					return measurement, err
+				}
+				if complete {
+					break
+				}
 			}
-			if choice.FinishReason != nil {
-				sawTerminal = true
+			data.Reset()
+			namedEvent = ""
+			eventBytes = 0
+			hasData = false
+			continue
+		}
+		eventBytes += len(line) + 1
+		if eventBytes > maxEventBytes {
+			return measurement, errors.New("probe stream read failed: event exceeds size limit")
+		}
+		field, value, _ := strings.Cut(line, ":")
+		value = strings.TrimPrefix(value, " ")
+		switch field {
+		case "event":
+			namedEvent = value
+		case "data":
+			if hasData {
+				data.WriteByte('\n')
+			}
+			data.WriteString(value)
+			hasData = true
+		}
+	}
+	if !complete {
+		if err := scanner.Err(); err != nil {
+			return measurement, errors.New("probe stream read failed")
+		}
+		// Preserve compatibility with endpoints whose final event ends at EOF
+		// rather than a blank line. Partial JSON or missing terminals still fail.
+		if hasData {
+			if _, err := measurement.inspectEvent(data.String(), namedEvent, protocol); err != nil {
+				return measurement, err
 			}
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		return measurement, errors.New("probe stream read failed")
-	}
-	if !sawTerminal || malformedChunk {
+	if !measurement.sawTerminal {
 		return measurement, errors.New("probe stream ended without a valid terminal event")
 	}
 	if measurement.firstContentAt.IsZero() {
 		return measurement, errors.New("probe completed without text output")
 	}
 	return measurement, nil
+}
+
+// inspectEvent handles a complete SSE event. Its result tells the reader when
+// the protocol is complete; Chat finish reasons are not enough to stop because
+// a later event may carry usage, while Responses completed already carries it.
+func (measurement *probeStreamMeasurement) inspectEvent(data, namedEvent, protocol string) (bool, error) {
+	data = strings.TrimSpace(data)
+	if data == "[DONE]" {
+		if protocol != ProbeProtocolResponses {
+			measurement.sawTerminal = true
+		}
+		return true, nil
+	}
+	var chunk streamChunk
+	if !strings.HasPrefix(data, "{") || common.UnmarshalJsonStr(data, &chunk) != nil {
+		return false, errors.New("probe stream ended without a valid terminal event")
+	}
+	if chunk.Type == "error" || namedEvent == "error" || len(chunk.Error) > 0 && string(chunk.Error) != "null" {
+		return false, errors.New("probe stream reported an error")
+	}
+	at := time.Now()
+	payload := []byte(data)
+	if protocol == ProbeProtocolResponses && chunk.Type == "" && namedEvent != "" {
+		// Some compatible endpoints put the type only on the SSE event line.
+		// Normalize it for the shared timing observer; no response is relayed.
+		chunk.Type = namedEvent
+		payload, _ = common.Marshal(chunk)
+	}
+	measurement.outputWindow.Observe(payload, at)
+	if protocol == ProbeProtocolResponses {
+		switch chunk.Type {
+		case "error", "response.error", "response.failed", "response.incomplete", "response.canceled", "response.cancelled":
+			return false, errors.New("probe stream reported an unsuccessful response")
+		case "response.output_text.delta":
+			if chunk.Delta != "" && measurement.firstContentAt.IsZero() {
+				measurement.firstContentAt = at
+			}
+		case "response.completed", "response.done":
+			if chunk.Response == nil || chunk.Response.Status != "completed" ||
+				len(chunk.Response.Error) > 0 && string(chunk.Response.Error) != "null" {
+				return false, errors.New("probe stream reported an unsuccessful response")
+			}
+			measurement.completionTokens = max(measurement.completionTokens, chunk.Response.Usage.OutputTokens)
+			measurement.sawTerminal = true
+			return true, nil
+		}
+		return false, nil
+	}
+	measurement.completionTokens = max(measurement.completionTokens, chunk.Usage.CompletionTokens)
+	for _, choice := range chunk.Choices {
+		if choice.Delta.Content != "" && measurement.firstContentAt.IsZero() {
+			measurement.firstContentAt = at
+		}
+		if choice.FinishReason != nil {
+			if *choice.FinishReason != "stop" && *choice.FinishReason != "length" {
+				return false, errors.New("probe stream reported an unsuccessful finish")
+			}
+			measurement.sawTerminal = true
+		}
+	}
+	return false, nil
 }
 
 func newProbeLockValue() (string, error) {

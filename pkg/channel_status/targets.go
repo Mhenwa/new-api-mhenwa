@@ -19,8 +19,15 @@ const TargetsEnv = "CHANNEL_STATUS_MONITOR_TARGETS"
 const TargetsOption = "channel_status.targets"
 
 const (
+	ProbeProtocolChatCompletions = "chat_completions"
+	ProbeProtocolResponses       = "responses"
+)
+
+const (
 	defaultIntervalSeconds = 300
 	defaultTimeoutSeconds  = 30
+	defaultMaxOutputTokens = 8
+	maxProbeOutputTokens   = 4096
 	maxTargets             = 100
 )
 
@@ -30,6 +37,8 @@ type Target struct {
 	ProbeTokenID    int    `json:"probe_token_id"`
 	IntervalSeconds int    `json:"interval_seconds,omitempty"`
 	TimeoutSeconds  int    `json:"timeout_seconds,omitempty"`
+	ProbeProtocol   string `json:"probe_protocol,omitempty"`
+	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
 }
 
 func LoadTargets() ([]Target, error) {
@@ -101,6 +110,18 @@ func ValidateTargets(targets []Target) error {
 		}
 		if targets[i].TimeoutSeconds < 5 || targets[i].TimeoutSeconds > 120 {
 			return errors.New("channel status probe timeout must be between 5 and 120 seconds")
+		}
+		if targets[i].ProbeProtocol == "" {
+			targets[i].ProbeProtocol = ProbeProtocolChatCompletions
+		}
+		if targets[i].ProbeProtocol != ProbeProtocolChatCompletions && targets[i].ProbeProtocol != ProbeProtocolResponses {
+			return errors.New("channel status probe protocol must be chat_completions or responses")
+		}
+		if targets[i].MaxOutputTokens == 0 {
+			targets[i].MaxOutputTokens = defaultMaxOutputTokens
+		}
+		if targets[i].MaxOutputTokens < 1 || targets[i].MaxOutputTokens > maxProbeOutputTokens {
+			return errors.New("channel status probe output limit must be between 1 and 4096 tokens")
 		}
 		key := targetKey(targets[i].Group, targets[i].Model)
 		if _, exists := seen[key]; exists {

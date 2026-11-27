@@ -7453,6 +7453,14 @@
     "High latency": "Высокая задержка",
     "Latency data is incomplete or latency is high.": "Данные о задержке неполны или задержка высокая.",
     "Try another search.": "Попробуйте другой поисковый запрос.",
-    "View group status": "Посмотреть статус группы"
+    "View group status": "Посмотреть статус группы",
+    "Probe protocol": "Протокол проверки",
+    "Maximum output tokens": "Максимум выходных токенов",
+    "Select a valid probe protocol": "Выберите допустимый протокол проверки",
+    "Enter a whole number of tokens": "Введите целое число токенов",
+    "Output limit must be between 1 and 4096 tokens": "Лимит вывода должен быть от 1 до 4096 токенов",
+    "Service status group order": "Порядок групп на странице состояния",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Перетаскивайте группы или используйте стрелки. После сохранения порядок применяется на странице состояния, а модели каждой группы остаются вместе.",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Лимит включает токены рассуждений. Увеличьте его для моделей рассуждений; оплачивается только фактическое использование."
   }
 }

@@ -15,7 +15,11 @@
 
 - 目标维度为 `group + model`，不配置渠道 ID；探测走正常分组路由和渠道选择。
 - 真实用户请求优先作为观测数据。真实请求开始后，同目标的主动探测会被抑制；正在执行的探测会通过共享 Redis 的 owner 标记进行 best-effort 取消。
-- 主动探测使用固定流式请求，记录首个非空内容时间、总耗时和输出速度。单次探测最多请求 8 个输出 Token。
+- 主动探测使用固定短提示词的流式请求，记录首个非空内容时间、总耗时和输出速度。每个目标可选择 Chat Completions 或 Responses，并设置 1–4096 的输出 Token 上限。
+- 旧配置省略协议和输出上限时继续使用 Chat Completions / 8 Token；管理页新建目标默认 64 Token。思考模型可按目标提高预算，例如 `deepseek free` 使用 64；这只是请求上限，实际用量仍由模型返回。
+- Responses 目标调用 `/v1/responses`，发送 `input` 和 `max_output_tokens`；Chat 目标调用 `/v1/chat/completions`，发送 `messages`、`max_tokens` 和 `stream_options.include_usage`。不自动切协议或重复请求。
+- Responses 必须同时收到正文增量和成功完成事件；失败、不完整、取消、流内错误、提前结束或仅思考内容不能被标为健康。
+- 管理页支持拖动、上下按钮及键盘调整分组顺序；移动时同组模型保持在一起。保存后的目标数组顺序即服务状态卡片和表格的显示顺序，用户权限过滤只移除不可见目标，不另行按名称排序。
 - 页面显示状态、来源、首 Token、总耗时、输出速度和最近观测时间，不显示缓存率、渠道 ID、Key、提示词或上游原始错误。
 - 后端从当前登录用户计算可用分组，用户不能通过请求参数越权查看其它分组。
 
@@ -27,6 +31,8 @@
     "group": "standard",
     "model": "your-model",
     "probe_token_id": 123,
+    "probe_protocol": "responses",
+    "max_output_tokens": 64,
     "interval_seconds": 300,
     "timeout_seconds": 30
   }
@@ -34,6 +40,10 @@
 ```
 
 配置通过环境变量 `CHANNEL_STATUS_MONITOR_TARGETS` 提供。每个 `group + model` 和 `probe_token_id` 必须唯一；间隔限制为 60-3600 秒，超时限制为 5-120 秒。配置错误、Redis 不可用或探测 Key 校验失败时 fail closed，不发送探测请求。
+
+当前实现也支持管理页面将目标数组保存到 `channel_status.targets` 数据库配置；有数据库配置时，完整覆盖环境 fallback，不合并两个列表。`probe_protocol` 只接受 `chat_completions`、`responses`，`max_output_tokens` 省略或 0 表示沿用旧默认 8；负值及大于 4096 的值会被拒绝。调整协议、预算及顺序通过既有配置同步机制生效，无需改变数据库表结构。
+
+2026-11-27 的协议、预算与排序改动首先在本地分支验证；上述功能说明不代表已经更新生产容器或重新启用已移除的目标。
 
 ## 实施和验收
 

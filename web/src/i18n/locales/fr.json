@@ -7453,6 +7453,14 @@
     "High latency": "Latence élevée",
     "Latency data is incomplete or latency is high.": "Les données de latence sont incomplètes ou la latence est élevée.",
     "Try another search.": "Essayez une autre recherche.",
-    "View group status": "Voir l’état du groupe"
+    "View group status": "Voir l’état du groupe",
+    "Probe protocol": "Protocole de sonde",
+    "Maximum output tokens": "Tokens de sortie maximum",
+    "Select a valid probe protocol": "Sélectionnez un protocole de sonde valide",
+    "Enter a whole number of tokens": "Saisissez un nombre entier de tokens",
+    "Output limit must be between 1 and 4096 tokens": "La limite de sortie doit être comprise entre 1 et 4096 tokens",
+    "Service status group order": "Ordre des groupes dans l’état du service",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Déplacez les groupes ou utilisez les flèches. Après enregistrement, cet ordre est appliqué à la page d’état du service en conservant les modèles de chaque groupe ensemble.",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "La limite inclut les tokens de raisonnement. Augmentez-la pour les modèles de raisonnement ; seule l’utilisation réelle est facturée."
   }
 }

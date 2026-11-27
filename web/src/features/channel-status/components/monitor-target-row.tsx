@@ -23,6 +23,7 @@ import {
   eligibleProbeTokens,
   type MonitorFormValues,
 } from '../lib/admin-schema'
+import { MonitorProbeFields } from './monitor-probe-fields'
 
 export function MonitorTargetRow(props: {
   index: number
@@ -349,6 +350,7 @@ export function MonitorTargetRow(props: {
           <FieldError>{errors?.timeout_seconds?.message}</FieldError>
         </Field>
       </TableCell>
+      <MonitorProbeFields index={props.index} disabled={props.disabled} />
       <TableCell className='text-right align-top'>
         <Button
           type='button'

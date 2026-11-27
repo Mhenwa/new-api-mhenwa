@@ -7453,6 +7453,14 @@
     "High latency": "高延遲",
     "Latency data is incomplete or latency is high.": "延遲資料不足或延遲較高。",
     "Try another search.": "請嘗試其他搜尋詞。",
-    "View group status": "查看分組狀態"
+    "View group status": "查看分組狀態",
+    "Probe protocol": "探測協定",
+    "Maximum output tokens": "最大輸出 Token",
+    "Select a valid probe protocol": "請選擇有效的探測協定",
+    "Enter a whole number of tokens": "請輸入整數 Token 數",
+    "Output limit must be between 1 and 4096 tokens": "輸出上限須為 1 到 4096 Token",
+    "Service status group order": "服務狀態群組順序",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "拖曳群組或使用上下按鈕調整。儲存後套用至服務狀態頁，同群組模型會一起移動。",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "輸出上限包含思考 Token。思考模型可適當提高上限，依實際用量計費。"
   }
 }

@@ -30,8 +30,8 @@ import {
 import {
   getChannelStatusMonitor,
   updateChannelStatusMonitor,
-  type ChannelStatusMonitorTarget,
 } from './admin-api'
+import { MonitorGroupOrder } from './components/monitor-group-order'
 import { MonitorTargetRow } from './components/monitor-target-row'
 import {
   createMonitorFormSchema,
@@ -96,12 +96,14 @@ export function ChannelStatusAdminPage() {
   const addTarget = () => {
     if (!data || rows.fields.length >= 100) return
     const targets = form.getValues('targets')
-    let nextTarget: ChannelStatusMonitorTarget = {
+    let nextTarget: MonitorFormValues['targets'][number] = {
       group: data.groups[0] ?? '',
       model: '',
       probe_token_id: 0,
       interval_seconds: 300,
       timeout_seconds: 30,
+      probe_protocol: 'chat_completions',
+      max_output_tokens: 64,
     }
     for (const group of data.groups) {
       const model = data.models_by_group[group]?.find(
@@ -157,7 +159,7 @@ export function ChannelStatusAdminPage() {
   } else if (data) {
     routeContent = (
       <StaticDataTable
-        tableClassName='min-w-[900px]'
+        tableClassName='min-w-[1200px]'
         tableProps={{ 'aria-label': t('Monitored group and model routes') }}
       >
         <TableHeader>
@@ -169,6 +171,8 @@ export function ChannelStatusAdminPage() {
               {t('Maximum idle interval (seconds)')}
             </TableHead>
             <TableHead className='w-40'>{t('Timeout (seconds)')}</TableHead>
+            <TableHead className='w-44'>{t('Probe protocol')}</TableHead>
+            <TableHead className='w-40'>{t('Maximum output tokens')}</TableHead>
             <TableHead className='w-12'>
               <span className='sr-only'>{t('Remove route')}</span>
             </TableHead>
@@ -291,6 +295,19 @@ export function ChannelStatusAdminPage() {
               <FieldError>
                 {form.formState.errors.targets?.root?.message}
               </FieldError>
+              {data && (
+                <p className='text-muted-foreground text-sm'>
+                  {t(
+                    'Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.'
+                  )}
+                </p>
+              )}
+              {data && (
+                <MonitorGroupOrder
+                  disabled={disabled}
+                  onReorder={(targets) => rows.replace(targets)}
+                />
+              )}
               {routeContent}
               {data && rows.fields.length >= 100 && (
                 <p className='text-muted-foreground text-sm'>

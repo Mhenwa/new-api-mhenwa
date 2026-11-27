@@ -12,6 +12,11 @@ const targetSchema = z.object({
   probe_token_id: z.number(),
   interval_seconds: z.number().optional().default(300),
   timeout_seconds: z.number().optional().default(30),
+  probe_protocol: z
+    .enum(['chat_completions', 'responses'])
+    .optional()
+    .default('chat_completions'),
+  max_output_tokens: z.number().int().min(1).max(4096).optional().default(8),
 })
 
 // Missing or malformed data must not become an editable empty list. The server
@@ -71,6 +76,14 @@ export function createMonitorFormSchema(
               .int(t('Enter a whole number of seconds'))
               .min(5, t('Timeout must be between 5 and 120 seconds'))
               .max(120, t('Timeout must be between 5 and 120 seconds')),
+            probe_protocol: z.enum(['chat_completions', 'responses'], {
+              error: t('Select a valid probe protocol'),
+            }),
+            max_output_tokens: z
+              .number()
+              .int(t('Enter a whole number of tokens'))
+              .min(1, t('Output limit must be between 1 and 4096 tokens'))
+              .max(4096, t('Output limit must be between 1 and 4096 tokens')),
           })
         )
         .max(100, t('You can configure at most 100 monitored routes')),

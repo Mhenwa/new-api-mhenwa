@@ -7454,6 +7454,14 @@
     "A fallback probe runs after the maximum idle interval without a completed real request or probe, provided no real request is active.": "A fallback probe runs after the maximum idle interval without a completed real request or probe, provided no real request is active.",
     "High latency": "High latency",
     "Latency data is incomplete or latency is high.": "Latency data is incomplete or latency is high.",
-    "Try another search.": "Try another search."
+    "Try another search.": "Try another search.",
+    "Probe protocol": "Probe protocol",
+    "Maximum output tokens": "Maximum output tokens",
+    "Select a valid probe protocol": "Select a valid probe protocol",
+    "Enter a whole number of tokens": "Enter a whole number of tokens",
+    "Output limit must be between 1 and 4096 tokens": "Output limit must be between 1 and 4096 tokens",
+    "Service status group order": "Service status group order",
+    "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.",
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged."
   }
 }

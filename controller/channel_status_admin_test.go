@@ -226,11 +226,13 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			body := fmt.Sprintf(`{"targets":[{"group":" default ","model":" monitor-model ","probe_token_id":%d}]}`, valid.Id)
 			response = request(http.MethodPut, body)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			assert.Contains(t, response.Body.String(), `"probe_protocol":"chat_completions"`, "legacy configurations retain the Chat protocol")
+			assert.Contains(t, response.Body.String(), `"max_output_tokens":8`, "legacy configurations retain their existing budget")
 			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 			require.True(t, result.Success, response.Body.String())
 			assert.Equal(t, "database", result.Data.Source)
 			require.Len(t, result.Data.Targets, 1)
-			assert.Equal(t, channelstatus.Target{Group: "default", Model: "monitor-model", ProbeTokenID: valid.Id, IntervalSeconds: 300, TimeoutSeconds: 30}, result.Data.Targets[0])
+			assert.Equal(t, channelstatus.Target{Group: "default", Model: "monitor-model", ProbeTokenID: valid.Id, IntervalSeconds: 300, TimeoutSeconds: 30, ProbeProtocol: "chat_completions", MaxOutputTokens: 8}, result.Data.Targets[0])
 			assert.True(t, channelstatus.IsConfigured(), "database-only settings enable real request observation")
 			var stored model.Option
 			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
@@ -241,6 +243,9 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				`{"targets":[{}]}`, `{"targets":[{"group":"auto","model":"monitor-model","probe_token_id":1}]}`,
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"disabled-model","probe_token_id":%d}]}`, valid.Id),
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"interval_seconds":59}]}`, valid.Id),
+				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"unknown"}]}`, valid.Id),
+				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"max_output_tokens":-1}]}`, valid.Id),
+				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"max_output_tokens":4097}]}`, valid.Id),
 				`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":999999}]}`,
 			} {
 				response = request(http.MethodPut, invalid)
@@ -345,6 +350,54 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
 			assert.Equal(t, original, stored.Value, "insufficient privileges cannot change config")
+
+			t.Run("protocol budgets and target order survive database reload", func(t *testing.T) {
+				previousUsable := setting.UserUsableGroups2JSONString()
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","ordered":"Ordered"}`))
+				t.Cleanup(func() { require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsable)) })
+				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"ordered":1,"auto":1}`))
+				orderedOwner := &model.User{Username: "ordered-owner", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "ordered", AffCode: "ordered-owner"}
+				require.NoError(t, db.Create(orderedOwner).Error)
+				orderedToken := *valid
+				orderedToken.Id, orderedToken.Key, orderedToken.UserId, orderedToken.Group = 0, "ordered-private-key", orderedOwner.Id, "ordered"
+				require.NoError(t, db.Create(&orderedToken).Error)
+				require.NoError(t, db.Create(&model.Ability{Group: "ordered", Model: "monitor-model", ChannelId: 2, Enabled: true}).Error)
+				orderedBody := fmt.Sprintf(`{"targets":[{"group":"ordered","model":"monitor-model","probe_token_id":%d,"probe_protocol":"responses","max_output_tokens":64},{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"chat_completions","max_output_tokens":128}]}`, orderedToken.Id, valid.Id)
+				saved := request(http.MethodPut, orderedBody)
+				require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+				assert.Contains(t, saved.Body.String(), `"probe_protocol":"responses"`)
+				assert.Contains(t, saved.Body.String(), `"max_output_tokens":64`)
+				assert.Contains(t, saved.Body.String(), `"max_output_tokens":128`)
+				model.InitOptionMap()
+				reloaded := request(http.MethodGet, "")
+				require.Equal(t, http.StatusOK, reloaded.Code)
+				assert.JSONEq(t, saved.Body.String(), reloaded.Body.String(), "another node sees the same protocol, budget, and target array")
+
+				server := miniredis.RunT(t)
+				previousRedis, previousClient := common.RedisEnabled, common.RDB
+				client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+				common.RedisEnabled, common.RDB = true, client
+				t.Cleanup(func() {
+					require.NoError(t, client.Close())
+					common.RedisEnabled, common.RDB = previousRedis, previousClient
+				})
+				status := httptest.NewRecorder()
+				ctx, _ := gin.CreateTestContext(status)
+				ctx.Request = httptest.NewRequest(http.MethodGet, "/api/channel-status", nil)
+				ctx.Set("id", owner.Id)
+				GetChannelStatus(ctx)
+				require.Equal(t, http.StatusOK, status.Code, status.Body.String())
+				var visible struct {
+					Data struct {
+						Targets []channelStatusTargetResponse `json:"targets"`
+					} `json:"data"`
+				}
+				require.NoError(t, common.Unmarshal(status.Body.Bytes(), &visible))
+				require.Len(t, visible.Data.Targets, 2)
+				assert.Equal(t, "ordered", visible.Data.Targets[0].Group)
+				assert.Equal(t, "default", visible.Data.Targets[1].Group)
+				assert.NotContains(t, status.Body.String(), orderedToken.Key)
+			})
 
 			response = accessTokenRequest(router, http.MethodPut, "/api/admin/channel-status/targets", writer, "", `{"targets":[]}`)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
