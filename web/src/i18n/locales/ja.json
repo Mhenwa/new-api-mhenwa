@@ -7513,6 +7513,10 @@
     "Select or enter a vendor": "ベンダーを選択するか、名前を入力",
     "channel status vendor names must not contain control characters": "チャネル監視のベンダー名に制御文字は使用できません",
     "channel status vendor names must be at most 64 characters": "チャネル監視のベンダー名は64文字以内で入力してください",
-    "all channel status targets in the same group must use the same vendor": "同じグループ内のすべてのチャネル監視対象に同じベンダーを指定してください"
+    "all channel status targets in the same group must use the same vendor": "同じグループ内のすべてのチャネル監視対象に同じベンダーを指定してください",
+    "Simulated request client": "リクエストクライアントの模擬",
+    "Default (no simulation)": "既定（模擬なし）",
+    "Select a valid simulated client": "有効な模擬クライアントを選択してください",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "クライアントのプリセットはプローブのメッセージ形式を変更します。プローブは自動リクエストとして送信され、上流のアクセス規則が適用されます。"
   }
 }

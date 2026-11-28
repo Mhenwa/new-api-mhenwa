@@ -7514,6 +7514,10 @@
     "Select or enter a vendor": "Select or enter a vendor",
     "channel status vendor names must not contain control characters": "channel status vendor names must not contain control characters",
     "channel status vendor names must be at most 64 characters": "channel status vendor names must be at most 64 characters",
-    "all channel status targets in the same group must use the same vendor": "all channel status targets in the same group must use the same vendor"
+    "all channel status targets in the same group must use the same vendor": "all channel status targets in the same group must use the same vendor",
+    "Simulated request client": "Simulated request client",
+    "Default (no simulation)": "Default (no simulation)",
+    "Select a valid simulated client": "Select a valid simulated client",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply."
   }
 }

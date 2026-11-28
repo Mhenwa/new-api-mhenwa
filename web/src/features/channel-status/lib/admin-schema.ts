@@ -17,6 +17,10 @@ const targetSchema = z.object({
     .enum(['chat_completions', 'responses'])
     .optional()
     .default('chat_completions'),
+  probe_client: z
+    .enum(['default', 'codex', 'claude_code', 'opencode'])
+    .optional()
+    .default('default'),
   max_output_tokens: z.number().int().min(1).max(4096).optional().default(8),
 })
 
@@ -94,6 +98,12 @@ export function createMonitorFormSchema(
             probe_protocol: z.enum(['chat_completions', 'responses'], {
               error: t('Select a valid probe protocol'),
             }),
+            probe_client: z.enum(
+              ['default', 'codex', 'claude_code', 'opencode'],
+              {
+                error: t('Select a valid simulated client'),
+              }
+            ),
             max_output_tokens: z
               .number()
               .int(t('Enter a whole number of tokens'))

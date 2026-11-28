@@ -35,6 +35,7 @@ describe('monitor protocol and output settings', () => {
     expect(monitorDataSchema.parse(metadata).targets[0]).toEqual({
       ...legacyTarget,
       probe_protocol: 'chat_completions',
+      probe_client: 'default',
       max_output_tokens: 8,
     })
   })
@@ -43,6 +44,7 @@ describe('monitor protocol and output settings', () => {
     const target = {
       ...legacyTarget,
       probe_protocol: 'responses',
+      probe_client: 'codex',
       max_output_tokens: 64,
     }
     expect(
@@ -53,17 +55,18 @@ describe('monitor protocol and output settings', () => {
   it.each([0, -1, 4097, 1.5, Number.NaN])(
     'rejects output budget %s before submitting settings',
     (maxOutputTokens) => {
+      const data = monitorDataSchema.parse(metadata)
       const target = {
-        ...legacyTarget,
-        probe_protocol: 'chat_completions',
+        ...data.targets[0],
         max_output_tokens: maxOutputTokens,
       }
-      expect(
-        createMonitorFormSchema(
-          monitorDataSchema.parse(metadata),
-          (key) => key
-        ).safeParse({ targets: [target] }).success
-      ).toBe(false)
+      const result = createMonitorFormSchema(data, (key) => key).safeParse({
+        targets: [target],
+      })
+      expect(result.success).toBe(false)
+      expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+        ['targets', 0, 'max_output_tokens'],
+      ])
     }
   )
 
@@ -73,6 +76,22 @@ describe('monitor protocol and output settings', () => {
         ...metadata,
         targets: [{ ...legacyTarget, probe_protocol: 'invalid' }],
       }).success
+    ).toBe(false)
+  })
+
+  it('rejects unsupported simulated clients when loading and submitting settings', () => {
+    const target = {
+      ...monitorDataSchema.parse(metadata).targets[0],
+      probe_client: 'unsupported',
+    }
+    expect(
+      monitorDataSchema.safeParse({ ...metadata, targets: [target] }).success
+    ).toBe(false)
+    expect(
+      createMonitorFormSchema(
+        monitorDataSchema.parse(metadata),
+        (key) => key
+      ).safeParse({ targets: [target] }).success
     ).toBe(false)
   })
 })

@@ -26,6 +26,35 @@ import (
 
 var errProbeCanceledByReal = errors.New("probe canceled by real request")
 
+const probeUserAgent = "NewAPI-StatusProbe"
+
+// MarkProbeUpstream identifies scheduled HTTP probes to the provider. Only the
+// literal monitor name is propagated, never an arbitrary inbound user agent.
+func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, header http.Header) {
+	if request == nil || request.URL == nil || request.Method != http.MethodPost || request.UserAgent() != probeUserAgent || tokenID <= 0 {
+		return
+	}
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return
+	}
+	targets, err := LoadTargets()
+	if err != nil {
+		return
+	}
+	target, exists := findTarget(targets, group, model)
+	if !exists || target.ProbeTokenID != tokenID {
+		return
+	}
+	path := "/v1/chat/completions"
+	if target.ProbeProtocol == ProbeProtocolResponses {
+		path = "/v1/responses"
+	}
+	if request.URL.Path == path {
+		header.Set("User-Agent", probeUserAgent)
+	}
+}
+
 var releaseProbeLockScript = redis.NewScript(`
 if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('DEL', KEYS[1], KEYS[2])
@@ -247,21 +276,42 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 		return nil, err
 	}
 	target = targets[0]
+	const prompt = "Reply with one short word: OK"
+	const instructions = "This is an automated New API availability check."
 	path := "/v1/chat/completions"
 	body := map[string]any{
 		"model": target.Model, "stream": true,
-		"messages":       []map[string]string{{"role": "user", "content": "Reply with one short word: OK"}},
 		"stream_options": map[string]bool{"include_usage": true},
 		"max_tokens":     target.MaxOutputTokens,
 	}
+	messagesField, partType := "messages", "text"
 	if target.ProbeProtocol == ProbeProtocolResponses {
 		path = "/v1/responses"
+		messagesField, partType = "input", "input_text"
 		body = map[string]any{
 			"model": target.Model, "stream": true,
-			"input":             []map[string]string{{"role": "user", "content": "Reply with one short word: OK"}},
 			"max_output_tokens": target.MaxOutputTokens,
 		}
 	}
+	// These synthetic fixtures exercise text blocks and instruction placement
+	// using the selected protocol. The scheduler is always the HTTP client.
+	user := map[string]any{"role": "user", "content": prompt}
+	var messages []map[string]any
+	switch target.ProbeClient {
+	case ProbeClientCodex:
+		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
+		if target.ProbeProtocol == ProbeProtocolResponses {
+			body["instructions"] = instructions
+		} else {
+			messages = append(messages, map[string]any{"role": "developer", "content": instructions})
+		}
+	case ProbeClientClaudeCode:
+		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
+		messages = append(messages, map[string]any{"role": "system", "content": instructions})
+	case ProbeClientOpenCode:
+		messages = append(messages, map[string]any{"role": "system", "content": instructions})
+	}
+	body[messagesField] = append(messages, user)
 	encoded, err := common.Marshal(body)
 	if err != nil {
 		return nil, err
@@ -273,6 +323,7 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 	}
 	request.Header.Set("Authorization", "Bearer "+tokenKey)
 	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("User-Agent", probeUserAgent)
 	return request, nil
 }
 

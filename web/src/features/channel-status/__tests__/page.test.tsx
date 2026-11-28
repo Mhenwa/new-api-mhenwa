@@ -100,6 +100,7 @@ const monitorResponse = {
         interval_seconds: 300,
         timeout_seconds: 30,
         probe_protocol: 'chat_completions',
+        probe_client: 'default',
         max_output_tokens: 8,
       },
     ],
@@ -257,10 +258,11 @@ describe('channel status settings page', () => {
     ).toHaveValue('New vendor')
   })
 
-  it('saves the selected probe protocol and enlarged output budget', async () => {
+  it('saves the selected simulated client, probe protocol and output budget', async () => {
     const selected = {
       ...monitorResponse.data.targets[0],
       probe_protocol: 'responses',
+      probe_client: 'codex',
       max_output_tokens: 64,
     }
     vi.mocked(api.get).mockResolvedValueOnce({ data: monitorResponse } as never)
@@ -278,6 +280,10 @@ describe('channel status settings page', () => {
     })
     await user.click(screen.getByRole('combobox', { name: 'Probe protocol 1' }))
     await user.click(await screen.findByRole('option', { name: 'Responses' }))
+    await user.click(
+      screen.getByRole('combobox', { name: 'Simulated request client 1' })
+    )
+    await user.click(await screen.findByRole('option', { name: 'Codex CLI' }))
     await user.clear(budget)
     await user.type(budget, '64')
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
@@ -292,6 +298,9 @@ describe('channel status settings page', () => {
     expect(
       screen.getByRole('combobox', { name: 'Probe protocol 1' })
     ).toHaveTextContent('Responses')
+    expect(
+      screen.getByRole('combobox', { name: 'Simulated request client 1' })
+    ).toHaveTextContent('Codex CLI')
     expect(budget).toHaveValue(64)
   })
 
@@ -309,7 +318,7 @@ describe('channel status settings page', () => {
       data: { ...monitorResponse.data, targets: [first, premium, reasoner] },
     }
     const ordered = [
-      { ...premium, max_output_tokens: 256 },
+      { ...premium, max_output_tokens: 256, probe_client: 'claude_code' },
       first,
       reasoner,
     ].map((target) => ({
@@ -329,6 +338,10 @@ describe('channel status settings page', () => {
     })
     await user.clear(draftBudget)
     await user.type(draftBudget, '256')
+    await user.click(
+      screen.getByRole('combobox', { name: 'Simulated request client 2' })
+    )
+    await user.click(await screen.findByRole('option', { name: 'Claude Code' }))
     const move = screen.getByRole('button', { name: 'Move premium up' })
     move.focus()
     await user.keyboard('{Enter}')
@@ -367,6 +380,9 @@ describe('channel status settings page', () => {
     expect(
       screen.getByRole('spinbutton', { name: 'Maximum output tokens 1' })
     ).toHaveValue(256)
+    expect(
+      screen.getByRole('combobox', { name: 'Simulated request client 1' })
+    ).toHaveTextContent('Claude Code')
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
 
     await waitFor(() =>
@@ -513,6 +529,9 @@ describe('channel status settings page', () => {
     expect(screen.getByRole('button', { name: 'Save settings' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Add route' }))
     expect(
+      screen.getByRole('combobox', { name: 'Simulated request client 1' })
+    ).toHaveTextContent('Default (no simulation)')
+    expect(
       screen.getByRole('spinbutton', {
         name: 'Maximum idle interval (seconds) 1',
       })
@@ -539,6 +558,7 @@ describe('channel status settings page', () => {
       interval_seconds: 300,
       timeout_seconds: 30,
       probe_protocol: 'chat_completions',
+      probe_client: 'opencode',
       max_output_tokens: 8,
     }
     const other = {
@@ -593,6 +613,11 @@ describe('channel status settings page', () => {
     expect(
       screen.getByRole('combobox', { name: 'Probe protocol 1' })
     ).toHaveDisplayValue('Chat Completions')
+    const client = screen.getByRole('combobox', {
+      name: 'Simulated request client 1',
+    })
+    expect(client).toHaveDisplayValue('Default (no simulation)')
+    await user.selectOptions(client, 'opencode')
     await user.selectOptions(model, 'mhenwa-reasoner')
     expect(key).toHaveValue('22')
     await user.selectOptions(group, 'premium')
@@ -805,6 +830,9 @@ describe('channel status settings page', () => {
     ).toBeDisabled()
     expect(
       screen.getByRole('combobox', { name: 'Probe protocol 1' })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole('combobox', { name: 'Simulated request client 1' })
     ).toBeDisabled()
     expect(
       screen.getByRole('spinbutton', { name: 'Maximum output tokens 1' })

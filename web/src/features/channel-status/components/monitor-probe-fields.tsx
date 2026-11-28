@@ -26,7 +26,14 @@ export function MonitorProbeFields(props: {
   const isMobile = useMediaQuery('(max-width: 640px)')
   const errors = form.formState.errors.targets?.[props.index]
   const protocolId = `monitor-protocol-${props.index}`
+  const clientId = `monitor-client-${props.index}`
   const outputId = `monitor-output-${props.index}`
+  const clientOptions = [
+    { value: 'default', label: t('Default (no simulation)') },
+    { value: 'codex', label: 'Codex CLI' },
+    { value: 'claude_code', label: 'Claude Code' },
+    { value: 'opencode', label: 'OpenCode' },
+  ]
 
   return (
     <>
@@ -92,6 +99,72 @@ export function MonitorProbeFields(props: {
             }
           />
           <FieldError>{errors?.probe_protocol?.message}</FieldError>
+        </Field>
+      </TableCell>
+      <TableCell className='align-top'>
+        <Field
+          data-invalid={Boolean(errors?.probe_client)}
+          data-disabled={props.disabled}
+        >
+          <FieldLabel className='sr-only' htmlFor={clientId}>
+            {t('Simulated request client')} {props.index + 1}
+          </FieldLabel>
+          <Controller
+            control={form.control}
+            name={`targets.${props.index}.probe_client`}
+            render={({ field }) =>
+              isMobile ? (
+                <NativeSelect
+                  id={clientId}
+                  value={field.value}
+                  onBlur={field.onBlur}
+                  onChange={field.onChange}
+                  disabled={props.disabled}
+                  aria-invalid={Boolean(errors?.probe_client)}
+                  className='w-full'
+                >
+                  {clientOptions.map((option) => (
+                    <NativeSelectOption key={option.value} value={option.value}>
+                      {option.label}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              ) : (
+                <Select
+                  value={field.value}
+                  disabled={props.disabled}
+                  onValueChange={(value) => {
+                    if (value !== null) field.onChange(value)
+                  }}
+                >
+                  <SelectTrigger
+                    id={clientId}
+                    onBlur={field.onBlur}
+                    aria-invalid={Boolean(errors?.probe_client)}
+                    className='w-full'
+                  >
+                    <SelectValue>
+                      {
+                        clientOptions.find(
+                          (option) => option.value === field.value
+                        )?.label
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {clientOptions.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              )
+            }
+          />
+          <FieldError>{errors?.probe_client?.message}</FieldError>
         </Field>
       </TableCell>
       <TableCell className='align-top'>

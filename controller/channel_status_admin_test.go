@@ -232,11 +232,12 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			assert.Contains(t, response.Body.String(), `"probe_protocol":"chat_completions"`, "legacy configurations retain the Chat protocol")
 			assert.Contains(t, response.Body.String(), `"max_output_tokens":8`, "legacy configurations retain their existing budget")
 			assert.NotContains(t, response.Body.String(), `"vendor"`, "unassigned vendors remain optional in legacy targets")
+			assert.Contains(t, response.Body.String(), `"probe_client":"default"`, "legacy configurations do not simulate a client")
 			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 			require.True(t, result.Success, response.Body.String())
 			assert.Equal(t, "database", result.Data.Source)
 			require.Len(t, result.Data.Targets, 1)
-			assert.Equal(t, channelstatus.Target{Group: "default", Model: "monitor-model", ProbeTokenID: valid.Id, IntervalSeconds: 300, TimeoutSeconds: 30, ProbeProtocol: "chat_completions", MaxOutputTokens: 8}, result.Data.Targets[0])
+			assert.Equal(t, channelstatus.Target{Group: "default", Model: "monitor-model", ProbeTokenID: valid.Id, IntervalSeconds: 300, TimeoutSeconds: 30, ProbeProtocol: "chat_completions", MaxOutputTokens: 8, ProbeClient: "default"}, result.Data.Targets[0])
 			assert.True(t, channelstatus.IsConfigured(), "database-only settings enable real request observation")
 			var stored model.Option
 			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
@@ -255,6 +256,7 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"disabled-model","probe_token_id":%d}]}`, valid.Id),
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"interval_seconds":59}]}`, valid.Id),
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"unknown"}]}`, valid.Id),
+				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_client":"unknown"}]}`, valid.Id),
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"max_output_tokens":-1}]}`, valid.Id),
 				fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"max_output_tokens":4097}]}`, valid.Id),
 				`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":999999}]}`,
@@ -362,7 +364,7 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
 			assert.Equal(t, original, stored.Value, "insufficient privileges cannot change config")
 
-			t.Run("protocol budgets and target order survive database reload", func(t *testing.T) {
+			t.Run("protocol client budgets and target order survive database reload", func(t *testing.T) {
 				previousUsable := setting.UserUsableGroups2JSONString()
 				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","ordered":"Ordered"}`))
 				t.Cleanup(func() { require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsable)) })
@@ -373,10 +375,12 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				orderedToken.Id, orderedToken.Key, orderedToken.UserId, orderedToken.Group = 0, "ordered-private-key", orderedOwner.Id, "ordered"
 				require.NoError(t, db.Create(&orderedToken).Error)
 				require.NoError(t, db.Create(&model.Ability{Group: "ordered", Model: "monitor-model", ChannelId: 2, Enabled: true}).Error)
-				orderedBody := fmt.Sprintf(`{"targets":[{"group":"ordered","model":"monitor-model","probe_token_id":%d,"probe_protocol":"responses","max_output_tokens":64,"vendor":"  厂商甲  "},{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"chat_completions","max_output_tokens":128,"vendor":"厂商乙"}]}`, orderedToken.Id, valid.Id)
+				orderedBody := fmt.Sprintf(`{"targets":[{"group":"ordered","model":"monitor-model","probe_token_id":%d,"probe_protocol":"responses","probe_client":"codex","max_output_tokens":64,"vendor":"  厂商甲  "},{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"chat_completions","probe_client":"claude_code","max_output_tokens":128,"vendor":"厂商乙"}]}`, orderedToken.Id, valid.Id)
 				saved := request(http.MethodPut, orderedBody)
 				require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
 				assert.Contains(t, saved.Body.String(), `"probe_protocol":"responses"`)
+				assert.Contains(t, saved.Body.String(), `"probe_client":"codex"`)
+				assert.Contains(t, saved.Body.String(), `"probe_client":"claude_code"`)
 				assert.Contains(t, saved.Body.String(), `"max_output_tokens":64`)
 				assert.Contains(t, saved.Body.String(), `"max_output_tokens":128`)
 				assert.Contains(t, saved.Body.String(), `"vendor":"厂商甲"`)
@@ -384,7 +388,7 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				model.InitOptionMap()
 				reloaded := request(http.MethodGet, "")
 				require.Equal(t, http.StatusOK, reloaded.Code)
-				assert.JSONEq(t, saved.Body.String(), reloaded.Body.String(), "another node sees the same protocol, budget, and target array")
+				assert.JSONEq(t, saved.Body.String(), reloaded.Body.String(), "another node sees the same protocol, client, budget, and target array")
 
 				server := miniredis.RunT(t)
 				previousRedis, previousClient := common.RedisEnabled, common.RDB

@@ -192,6 +192,83 @@ func TestProbeRequestUsesConfiguredProtocolAndOutputBudget(t *testing.T) {
 	}
 }
 
+func TestProbeClientMessageFixtures(t *testing.T) {
+	for _, protocol := range []string{ProbeProtocolChatCompletions, ProbeProtocolResponses} {
+		for _, client := range []string{ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode} {
+			t.Run(protocol+"/"+client, func(t *testing.T) {
+				target := Target{Group: "team", Model: "model", ProbeTokenID: 7, ProbeProtocol: protocol, ProbeClient: client, MaxOutputTokens: 31}
+				req, err := newProbeRequest(context.Background(), target, "3000", "test-token")
+				require.NoError(t, err)
+				defer req.Body.Close()
+				assert.Equal(t, "NewAPI-StatusProbe", req.UserAgent())
+				assert.Empty(t, req.Header.Get("Originator"))
+				assert.Empty(t, req.Header.Get("X-App"))
+				var body map[string]any
+				require.NoError(t, common.DecodeJson(req.Body, &body))
+				field, part, limit := "messages", "text", "max_tokens"
+				if protocol == ProbeProtocolResponses {
+					field, part, limit = "input", "input_text", "max_output_tokens"
+				}
+				assert.EqualValues(t, 31, body[limit])
+				messages := body[field].([]any)
+				user := messages[len(messages)-1].(map[string]any)
+				assert.Equal(t, "user", user["role"])
+				if client == ProbeClientClaudeCode || client == ProbeClientCodex {
+					assert.Equal(t, []any{map[string]any{"type": part, "text": "Reply with one short word: OK"}}, user["content"])
+				} else {
+					assert.Equal(t, "Reply with one short word: OK", user["content"])
+				}
+				switch {
+				case client == ProbeClientDefault:
+					require.Len(t, messages, 1)
+					assert.NotContains(t, body, "instructions")
+				case client == ProbeClientCodex && protocol == ProbeProtocolResponses:
+					require.Len(t, messages, 1)
+					assert.Contains(t, body["instructions"], "automated")
+				default:
+					require.Len(t, messages, 2)
+					role := "system"
+					if client == ProbeClientCodex {
+						role = "developer"
+					}
+					assert.Equal(t, role, messages[0].(map[string]any)["role"])
+				}
+			})
+		}
+	}
+}
+
+func TestOnlyMatchingLocalMonitorSetsUpstreamIdentity(t *testing.T) {
+	setupChannelStatusStore(t)
+	t.Setenv(TargetsEnv, `[{"group":"team","model":"model","probe_token_id":7,"probe_protocol":"responses","probe_client":"opencode"}]`)
+	for _, tc := range []struct {
+		name, address, agent, group, model, path string
+		token                                    int
+		match                                    bool
+	}{
+		{"monitor", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, true},
+		{"external", "192.0.2.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, false},
+		{"other key", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 9, false},
+		{"other model", "127.0.0.1:8100", probeUserAgent, "team", "another", "/v1/responses", 7, false},
+		{"other group", "127.0.0.1:8100", probeUserAgent, "another", "model", "/v1/responses", 7, false},
+		{"other protocol", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/chat/completions", 7, false},
+		{"ordinary client", "127.0.0.1:8100", "browser", "team", "model", "/v1/responses", 7, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+			req.RemoteAddr = tc.address
+			req.Header.Set("User-Agent", tc.agent)
+			header := make(http.Header)
+			MarkProbeUpstream(req, tc.token, tc.group, tc.model, header)
+			if tc.match {
+				assert.Equal(t, http.Header{"User-Agent": []string{probeUserAgent}}, header)
+			} else {
+				assert.Empty(t, header)
+			}
+		})
+	}
+}
+
 func TestResponsesProbeRequiresCompletedResponseAndVisibleText(t *testing.T) {
 	text := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n"
 	completed := "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"output_tokens\":15}}}\n\n"
