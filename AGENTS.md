@@ -1,5 +1,7 @@
 # AGENTS.md — Project Conventions for new-api
 
+For Mhenwa releases, follow the production rules in [README-MHENWA.md](README-MHENWA.md). Merge feature and upstream work into `main` before building a release from that exact commit. Record the source revision and artifact digests. Production rollout requires the user's explicit deployment request.
+
 DO NOT send optional commentary
 
 ## Overview
