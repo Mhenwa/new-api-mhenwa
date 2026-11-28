@@ -30,9 +30,10 @@ export function MonitorProbeFields(props: {
   const outputId = `monitor-output-${props.index}`
   const clientOptions = [
     { value: 'default', label: t('Default (no simulation)') },
-    { value: 'codex', label: 'Codex CLI' },
+    { value: 'codex', label: 'Codex CLI (Codex prompt)' },
     { value: 'claude_code', label: 'Claude Code' },
     { value: 'opencode', label: 'OpenCode' },
+    { value: 'dsh', label: 'DeepSeek Harness' },
   ]
 
   return (

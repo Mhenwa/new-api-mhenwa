@@ -194,7 +194,7 @@ func TestProbeRequestUsesConfiguredProtocolAndOutputBudget(t *testing.T) {
 
 func TestProbeClientMessageFixtures(t *testing.T) {
 	for _, protocol := range []string{ProbeProtocolChatCompletions, ProbeProtocolResponses} {
-		for _, client := range []string{ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode} {
+		for _, client := range []string{ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode, ProbeClientDsh} {
 			t.Run(protocol+"/"+client, func(t *testing.T) {
 				target := Target{Group: "team", Model: "model", ProbeTokenID: 7, ProbeProtocol: protocol, ProbeClient: client, MaxOutputTokens: 31}
 				req, err := newProbeRequest(context.Background(), target, "3000", "test-token")
@@ -209,11 +209,21 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 				if protocol == ProbeProtocolResponses {
 					field, part, limit = "input", "input_text", "max_output_tokens"
 				}
+				if client == ProbeClientDsh && protocol == ProbeProtocolChatCompletions {
+					limit = "max_completion_tokens"
+				}
 				assert.EqualValues(t, 31, body[limit])
+				if client == ProbeClientDsh {
+					assert.Equal(t, false, body["store"])
+				} else {
+					assert.NotContains(t, body, "store")
+				}
 				messages := body[field].([]any)
 				user := messages[len(messages)-1].(map[string]any)
 				assert.Equal(t, "user", user["role"])
-				if client == ProbeClientClaudeCode || client == ProbeClientCodex {
+				contentParts := client == ProbeClientClaudeCode || client == ProbeClientCodex ||
+					client == ProbeClientDsh && protocol == ProbeProtocolResponses
+				if contentParts {
 					assert.Equal(t, []any{map[string]any{"type": part, "text": "Reply with one short word: OK"}}, user["content"])
 				} else {
 					assert.Equal(t, "Reply with one short word: OK", user["content"])
@@ -224,14 +234,28 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 					assert.NotContains(t, body, "instructions")
 				case client == ProbeClientCodex && protocol == ProbeProtocolResponses:
 					require.Len(t, messages, 1)
-					assert.Contains(t, body["instructions"], "automated")
+					assert.Equal(t, probeCodexInstructions, body["instructions"])
 				default:
 					require.Len(t, messages, 2)
 					role := "system"
-					if client == ProbeClientCodex {
+					if client == ProbeClientCodex || client == ProbeClientDsh {
 						role = "developer"
 					}
 					assert.Equal(t, role, messages[0].(map[string]any)["role"])
+					if client == ProbeClientCodex {
+						assert.Equal(t, probeCodexInstructions, messages[0].(map[string]any)["content"])
+					}
+				}
+				if client == ProbeClientDsh && protocol == ProbeProtocolResponses {
+					// A budget under the protocol floor would never reach the model.
+					floor := target
+					floor.MaxOutputTokens = 4
+					floorRequest, err := newProbeRequest(context.Background(), floor, "3000", "test-token")
+					require.NoError(t, err)
+					defer floorRequest.Body.Close()
+					var floorBody map[string]any
+					require.NoError(t, common.DecodeJson(floorRequest.Body, &floorBody))
+					assert.EqualValues(t, probeMinResponsesOutputTokens, floorBody["max_output_tokens"])
 				}
 			})
 		}

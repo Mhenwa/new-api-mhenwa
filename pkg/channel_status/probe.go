@@ -28,6 +28,19 @@ var errProbeCanceledByReal = errors.New("probe canceled by real request")
 
 const probeUserAgent = "NewAPI-StatusProbe"
 
+// dsh raises a Responses output budget below 16 tokens before it issues the
+// request, so a smaller probe budget would exercise a request no real client
+// sends. The chat protocol keeps the configured budget unchanged.
+const probeMinResponsesOutputTokens = 16
+
+// Some channels sit behind a client gate that only serves requests whose
+// instructions carry the Codex client prompt; every other body, including the
+// generic availability sentence, is refused with an HTTP 403 that says nothing
+// about channel health. The codex fixture therefore sends the prompt exactly as
+// the client does, and 180 characters are enough for that signature. Requests
+// keep the monitor user agent, so this never impersonates the client upstream.
+const probeCodexInstructions = "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and hel"
+
 // MarkProbeUpstream identifies scheduled HTTP probes to the provider. Only the
 // literal monitor name is propagated, never an arbitrary inbound user agent.
 func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, header http.Header) {
@@ -301,15 +314,30 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 	case ProbeClientCodex:
 		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
 		if target.ProbeProtocol == ProbeProtocolResponses {
-			body["instructions"] = instructions
+			body["instructions"] = probeCodexInstructions
 		} else {
-			messages = append(messages, map[string]any{"role": "developer", "content": instructions})
+			messages = append(messages, map[string]any{"role": "developer", "content": probeCodexInstructions})
 		}
 	case ProbeClientClaudeCode:
 		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
 		messages = append(messages, map[string]any{"role": "system", "content": instructions})
 	case ProbeClientOpenCode:
 		messages = append(messages, map[string]any{"role": "system", "content": instructions})
+	case ProbeClientDsh:
+		// dsh keeps its instruction as a developer message in both protocols,
+		// leaves the chat prompt a plain string, sends Responses content as
+		// input_text parts, disables storage and names the chat output cap
+		// max_completion_tokens. Only the body is simulated: the upstream user
+		// agent stays the monitor marker, as for every other fixture.
+		body["store"] = false
+		messages = append(messages, map[string]any{"role": "developer", "content": instructions})
+		if target.ProbeProtocol == ProbeProtocolResponses {
+			user["content"] = []map[string]string{{"type": partType, "text": prompt}}
+			body["max_output_tokens"] = max(target.MaxOutputTokens, probeMinResponsesOutputTokens)
+		} else {
+			delete(body, "max_tokens")
+			body["max_completion_tokens"] = target.MaxOutputTokens
+		}
 	}
 	body[messagesField] = append(messages, user)
 	encoded, err := common.Marshal(body)

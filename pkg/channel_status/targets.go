@@ -30,6 +30,7 @@ const (
 	ProbeClientCodex      = "codex"
 	ProbeClientClaudeCode = "claude_code"
 	ProbeClientOpenCode   = "opencode"
+	ProbeClientDsh        = "dsh"
 )
 
 const (
@@ -145,9 +146,9 @@ func ValidateTargets(targets []Target) error {
 			targets[i].ProbeClient = ProbeClientDefault
 		}
 		switch targets[i].ProbeClient {
-		case ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode:
+		case ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode, ProbeClientDsh:
 		default:
-			return errors.New("channel status probe client must be default, codex, claude_code or opencode")
+			return errors.New("channel status probe client must be default, codex, claude_code, opencode or dsh")
 		}
 		if targets[i].MaxOutputTokens == 0 {
 			targets[i].MaxOutputTokens = defaultMaxOutputTokens
