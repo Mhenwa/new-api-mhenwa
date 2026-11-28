@@ -4,8 +4,8 @@
 
 ## 基线
 
-- 当前整合版本：New API 官方 `main` 截至 2026-11-09 的提交 `bd6bb53019fb7e21804b31ab7365c9b2097f4b6c`（包含 `v1.0.0-rc.49` 及之后的官方更新）。
-- 本次定制基线：`d04056fdde6604d628517e9e5ba7b75ab98e3307`；本地构建版本标记为 `v1.0.0-rc.49-mhenwa.20261109`，不冒充精确的官方 RC49 发布构建。
+- 当前整合版本：New API 官方标签 `v1.0.0-rc.52`，提交 `04dfcbb7128982d78b63a2ecb15f6d20c7305f44`。
+- 本次升级承接 Mhenwa 定制提交 `9ed5b37704631ead97a7eaa46a1e93dbe861377b`，构建版本为 `v1.0.0-rc.52-mhenwa.20261128`。
 - RC44 定制起点：上游标签 `v1.0.0-rc.44`，上游提交 `633b4c5`
 - 定制代码包含提交：`8f3d5c5`、`2127ebf`
 - Mhenwa 基线标签：`mhenwa-rc44-channel-status-20261028`
@@ -39,7 +39,7 @@ RC47 整合时的 `relay/responses_websocket.go` 冲突保留了 Mhenwa 的 `req
 后端使用仓库根目录的 Go module；前端使用 Bun。完整容器镜像通过仓库根目录的 Dockerfile 构建：
 
 ```powershell
-docker build --platform linux/amd64 -t new-api-mhenwa:rc49-mhenwa-20261109 .
+docker build --platform linux/amd64 -t new-api-mhenwa:rc52-mhenwa-20261128 .
 ```
 
 定向检查：
