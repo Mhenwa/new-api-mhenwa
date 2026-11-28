@@ -33,7 +33,6 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '@/components/ui/input-group'
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { toIntlLocale } from '@/i18n/languages'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -41,6 +40,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { StatusCards } from './components/status-cards'
 import { StatusSummary } from './components/status-summary'
 import { StatusTable } from './components/status-table'
+import { VendorFilter } from './components/vendor-filter'
 import { useChannelStatus } from './hooks/use-channel-status'
 import { formatTimestamp } from './lib/format'
 
@@ -144,23 +144,6 @@ export function ChannelStatusPage() {
               </p>
             </div>
             <div className='flex flex-wrap items-center gap-2'>
-              {vendors.some(Boolean) && (
-                <NativeSelect
-                  aria-label={t('Group vendor')}
-                  value={selectedVendor === undefined ? '' : vendorFilter}
-                  onChange={(event) => setVendorFilter(event.target.value)}
-                  className='max-w-full sm:max-w-64'
-                >
-                  <NativeSelectOption value=''>
-                    {t('All vendors')}
-                  </NativeSelectOption>
-                  {vendors.map((vendor) => (
-                    <NativeSelectOption key={vendor} value={`vendor:${vendor}`}>
-                      {vendor || t('Unassigned vendor')}
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
-              )}
               <InputGroup className='w-full sm:w-64'>
                 <InputGroupAddon>
                   <Search className='size-3.5' aria-hidden='true' />
@@ -182,6 +165,13 @@ export function ChannelStatusPage() {
                 )}
             </div>
           </div>
+          {vendors.some(Boolean) && (
+            <VendorFilter
+              vendors={vendors}
+              value={selectedVendor === undefined ? '' : vendorFilter}
+              onChange={setVendorFilter}
+            />
+          )}
           {routeContent}
         </section>
       </div>

@@ -1107,13 +1107,14 @@ describe('channel status page', () => {
     } as never)
     const user = userEvent.setup()
     renderPage()
-    const select = await screen.findByRole('combobox', { name: 'Group vendor' })
-    expect(within(select).getAllByRole('option')).toHaveLength(4)
-    expect(screen.getAllByRole('article')).toHaveLength(4)
-    await user.selectOptions(
-      select,
-      within(select).getByRole('option', { name: 'Acme' })
+    const vendors = within(
+      await screen.findByRole('radiogroup', { name: 'Group vendor' })
     )
+    expect(vendors.getAllByRole('radio')).toHaveLength(4)
+    expect(vendors.getByRole('radio', { name: 'All vendors' })).toBeChecked()
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+    await user.click(vendors.getByText('Acme'))
+    expect(vendors.getByRole('radio', { name: 'Acme' })).toBeChecked()
     expect(
       screen
         .getAllByRole('article')
@@ -1133,15 +1134,12 @@ describe('channel status page', () => {
     await user.type(search, 'model-2')
     expect(table.getAllByRole('row')).toHaveLength(2)
     expect(table.getByText('a-second')).toBeVisible()
-    await user.selectOptions(
-      select,
-      within(select).getByRole('option', { name: 'Unassigned vendor' })
-    )
+    await user.click(vendors.getByText('Unassigned vendor'))
     expect(screen.getByText('No matching routes')).toBeVisible()
     await user.clear(search)
     expect(within(screen.getByRole('table')).getByText('legacy')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Reset filters' }))
-    expect(select).toHaveDisplayValue('All vendors')
+    expect(vendors.getByRole('radio', { name: 'All vendors' })).toBeChecked()
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(
       5
     )
@@ -1162,19 +1160,77 @@ describe('channel status page', () => {
       } as never)
     const user = userEvent.setup()
     renderPage()
-    const select = await screen.findByRole('combobox', { name: 'Group vendor' })
-    await user.selectOptions(
-      select,
-      within(select).getByRole('option', { name: 'First' })
+    const vendors = within(
+      await screen.findByRole('radiogroup', { name: 'Group vendor' })
     )
+    await user.click(vendors.getByText('First'))
     await user.click(screen.getByRole('button', { name: 'Refresh status' }))
     expect(
       await screen.findByRole('article', { name: 'remaining / mhenwa-chat' })
     ).toBeVisible()
-    expect(select).toHaveDisplayValue('All vendors')
+    expect(vendors.getByRole('radio', { name: 'All vendors' })).toBeChecked()
     expect(
-      within(select).queryByRole('option', { name: 'First' })
+      vendors.queryByRole('radio', { name: 'First' })
     ).not.toBeInTheDocument()
+  })
+
+  it('places responsive vendor cards after search and before the routes, with full accessible names', async () => {
+    const vendor = 'New research provider with a long display name'
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: { targets: [{ ...statusResponse.data.targets[0], vendor }] },
+      },
+    } as never)
+    renderPage()
+    const group = await screen.findByRole('radiogroup', {
+      name: 'Group vendor',
+    })
+    const search = screen.getByRole('searchbox', {
+      name: 'Search groups or models',
+    })
+    const route = screen.getByRole('article')
+    expect(
+      search.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      group.compareDocumentPosition(route) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(group).toHaveClass('grid-cols-2', 'sm:flex-wrap')
+    expect(
+      within(group).getByRole('radio', { name: vendor })
+    ).toHaveAccessibleName(vendor)
+    expect(within(group).getByText(vendor)).toHaveAttribute('title', vendor)
+  })
+
+  it('moves keyboard focus and selects the adjacent vendor using an arrow key', async () => {
+    const route = statusResponse.data.targets[0]
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          targets: [
+            { ...route, vendor: 'Acme' },
+            { ...route, group: 'other', vendor: 'Beta' },
+          ],
+        },
+      },
+    } as never)
+    const user = userEvent.setup()
+    renderPage()
+    const vendors = within(
+      await screen.findByRole('radiogroup', { name: 'Group vendor' })
+    )
+    screen.getByRole('button', { name: 'Table view' }).focus()
+    await user.tab()
+    expect(vendors.getByRole('radio', { name: 'All vendors' })).toHaveFocus()
+    await user.keyboard('{ArrowRight}')
+    const selected = vendors.getByRole('radio', { name: 'Acme', checked: true })
+    expect(selected).toHaveFocus()
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(
+      screen.getByRole('article', { name: 'standard / mhenwa-chat' })
+    ).toBeVisible()
   })
 
   it('preserves configured group order in cards and table across language changes', async () => {
@@ -1246,6 +1302,9 @@ describe('channel status page', () => {
     const user = userEvent.setup()
     renderPage()
     expect(await screen.findByText('slow-model')).toBeVisible()
+    expect(
+      screen.queryByRole('radiogroup', { name: 'Group vendor' })
+    ).not.toBeInTheDocument()
     await user.type(
       screen.getByRole('searchbox', { name: 'Search groups or models' }),
       'mhenwa'
