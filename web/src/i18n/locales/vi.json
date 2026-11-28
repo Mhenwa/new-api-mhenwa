@@ -7461,6 +7461,14 @@
     "Output limit must be between 1 and 4096 tokens": "Giới hạn đầu ra phải từ 1 đến 4096 token",
     "Service status group order": "Thứ tự nhóm trên trang trạng thái",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Kéo các nhóm hoặc dùng nút mũi tên. Sau khi lưu, thứ tự này áp dụng cho trang trạng thái và các mô hình cùng nhóm sẽ di chuyển cùng nhau.",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Giới hạn bao gồm token suy luận. Tăng giới hạn cho mô hình suy luận; chỉ tính phí theo mức sử dụng thực tế."
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Giới hạn bao gồm token suy luận. Tăng giới hạn cho mô hình suy luận; chỉ tính phí theo mức sử dụng thực tế.",
+    "Group vendor": "Nhà cung cấp",
+    "All vendors": "Tất cả nhà cung cấp",
+    "Unassigned vendor": "Chưa phân loại",
+    "Vendor for {{group}}": "Nhà cung cấp của nhóm {{group}}",
+    "Select or enter a vendor": "Chọn hoặc nhập tên nhà cung cấp",
+    "channel status vendor names must not contain control characters": "Tên nhà cung cấp dùng để giám sát kênh không được chứa ký tự điều khiển.",
+    "channel status vendor names must be at most 64 characters": "Tên nhà cung cấp dùng để giám sát kênh không được vượt quá 64 ký tự.",
+    "all channel status targets in the same group must use the same vendor": "Tất cả mục tiêu giám sát kênh trong cùng một nhóm phải dùng cùng một nhà cung cấp."
   }
 }

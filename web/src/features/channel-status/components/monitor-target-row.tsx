@@ -53,6 +53,16 @@ export function MonitorTargetRow(props: {
     const token =
       nextTokens.find((item) => item.id === target.probe_token_id) ??
       nextTokens[0]
+    if (target.group !== group) {
+      const vendor =
+        form.getValues('targets').find((item) => item.group === group)
+          ?.vendor ?? ''
+      if (vendor !== (target.vendor ?? '')) {
+        form.setValue(`targets.${props.index}.vendor`, vendor, {
+          shouldDirty: true,
+        })
+      }
+    }
     form.setValue(`targets.${props.index}.group`, group, { shouldDirty: true })
     form.setValue(`targets.${props.index}.model`, model, { shouldDirty: true })
     form.setValue(`targets.${props.index}.probe_token_id`, token?.id ?? 0, {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 )
@@ -29,6 +31,7 @@ const (
 	defaultMaxOutputTokens = 8
 	maxProbeOutputTokens   = 4096
 	maxTargets             = 100
+	maxVendorNameRunes     = 64
 )
 
 type Target struct {
@@ -39,6 +42,7 @@ type Target struct {
 	TimeoutSeconds  int    `json:"timeout_seconds,omitempty"`
 	ProbeProtocol   string `json:"probe_protocol,omitempty"`
 	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
+	Vendor          string `json:"vendor,omitempty"`
 }
 
 func LoadTargets() ([]Target, error) {
@@ -86,12 +90,24 @@ func ValidateTargets(targets []Target) error {
 	}
 	seen := make(map[string]struct{}, len(targets))
 	seenProbeTokens := make(map[int]struct{}, len(targets))
+	groupVendors := make(map[string]string, len(targets))
 	for i := range targets {
 		targets[i].Group = strings.TrimSpace(targets[i].Group)
 		targets[i].Model = strings.TrimSpace(targets[i].Model)
 		if targets[i].Group == "" || targets[i].Group == "auto" || targets[i].Model == "" {
 			return errors.New("each channel status target requires a concrete group and model")
 		}
+		if strings.ContainsFunc(targets[i].Vendor, unicode.IsControl) {
+			return errors.New("channel status vendor names must not contain control characters")
+		}
+		targets[i].Vendor = strings.TrimSpace(targets[i].Vendor)
+		if utf8.RuneCountInString(targets[i].Vendor) > maxVendorNameRunes {
+			return errors.New("channel status vendor names must be at most 64 characters")
+		}
+		if vendor, exists := groupVendors[targets[i].Group]; exists && vendor != targets[i].Vendor {
+			return errors.New("all channel status targets in the same group must use the same vendor")
+		}
+		groupVendors[targets[i].Group] = targets[i].Vendor
 		if targets[i].ProbeTokenID <= 0 {
 			return errors.New("each channel status target requires a positive probe token ID")
 		}

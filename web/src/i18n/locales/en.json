@@ -7462,6 +7462,14 @@
     "Output limit must be between 1 and 4096 tokens": "Output limit must be between 1 and 4096 tokens",
     "Service status group order": "Service status group order",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged."
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.",
+    "Group vendor": "Group vendor",
+    "All vendors": "All vendors",
+    "Unassigned vendor": "Unassigned vendor",
+    "Vendor for {{group}}": "Vendor for {{group}}",
+    "Select or enter a vendor": "Select or enter a vendor",
+    "channel status vendor names must not contain control characters": "channel status vendor names must not contain control characters",
+    "channel status vendor names must be at most 64 characters": "channel status vendor names must be at most 64 characters",
+    "all channel status targets in the same group must use the same vendor": "all channel status targets in the same group must use the same vendor"
   }
 }

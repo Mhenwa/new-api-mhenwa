@@ -125,6 +125,8 @@ function normalizeTarget(value: unknown): ChannelStatusTarget | null {
   }
   return {
     group: target.group,
+    vendor:
+      typeof target.vendor === 'string' ? target.vendor.trim() : undefined,
     model: target.model,
     status: statuses.has(target.status as ChannelStatus)
       ? (target.status as ChannelStatus)

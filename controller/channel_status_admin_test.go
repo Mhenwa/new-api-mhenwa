@@ -47,14 +47,14 @@ func TestChannelStatusHistoryAndEffectiveRatio(t *testing.T) {
 	for _, ability := range []model.Ability{
 		{Group: "workbuddy", Model: "visible-model", ChannelId: 1, Enabled: true},
 		{Group: "hidden", Model: "hidden-model", ChannelId: 2, Enabled: true},
-		{Group: "workbuddy", Model: "disabled-model", ChannelId: 1, Enabled: false},
+		{Group: "default", Model: "disabled-model", ChannelId: 1, Enabled: false},
 	} {
 		require.NoError(t, db.Create(&ability).Error)
 	}
 	targets := []channelstatus.Target{
-		{Group: "workbuddy", Model: "visible-model", ProbeTokenID: 1},
-		{Group: "hidden", Model: "hidden-model", ProbeTokenID: 2},
-		{Group: "workbuddy", Model: "disabled-model", ProbeTokenID: 3},
+		{Group: "workbuddy", Model: "visible-model", ProbeTokenID: 1, Vendor: "Visible vendor"},
+		{Group: "hidden", Model: "hidden-model", ProbeTokenID: 2, Vendor: "Private vendor"},
+		{Group: "default", Model: "disabled-model", ProbeTokenID: 3, Vendor: "Disabled vendor"},
 	}
 	encoded, err := common.Marshal(targets)
 	require.NoError(t, err)
@@ -90,10 +90,13 @@ func TestChannelStatusHistoryAndEffectiveRatio(t *testing.T) {
 		require.Len(t, result.Data.Targets, 1)
 		assert.Equal(t, "workbuddy", result.Data.Targets[0].Group)
 		assert.Equal(t, "visible-model", result.Data.Targets[0].Model)
+		assert.Equal(t, "Visible vendor", result.Data.Targets[0].Vendor)
 		assert.Equal(t, 0.035, result.Data.Targets[0].EffectiveRatio)
 		assert.Equal(t, "1h", result.Data.HistoryWindow)
 		assert.NotContains(t, response.Body.String(), "hidden-model")
 		assert.NotContains(t, response.Body.String(), "disabled-model")
+		assert.NotContains(t, response.Body.String(), "Private vendor")
+		assert.NotContains(t, response.Body.String(), "Disabled vendor")
 	})
 	for _, ratio := range []float64{0.2, 0} {
 		t.Run(fmt.Sprintf("user group override %g replaces global ratio", ratio), func(t *testing.T) {
@@ -228,6 +231,7 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			assert.Contains(t, response.Body.String(), `"probe_protocol":"chat_completions"`, "legacy configurations retain the Chat protocol")
 			assert.Contains(t, response.Body.String(), `"max_output_tokens":8`, "legacy configurations retain their existing budget")
+			assert.NotContains(t, response.Body.String(), `"vendor"`, "unassigned vendors remain optional in legacy targets")
 			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 			require.True(t, result.Success, response.Body.String())
 			assert.Equal(t, "database", result.Data.Source)
@@ -237,6 +241,13 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 			var stored model.Option
 			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
 			original := stored.Value
+
+			conflictingVendors := fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"vendor":"One"},{"group":"default","model":"another-model","probe_token_id":%d,"vendor":"Two"}]}`, valid.Id, valid.Id+1)
+			response = request(http.MethodPut, conflictingVendors)
+			require.Equal(t, http.StatusBadRequest, response.Code)
+			assert.Contains(t, response.Body.String(), "same vendor")
+			require.NoError(t, db.Where(&model.Option{Key: channelstatus.TargetsOption}).First(&stored).Error)
+			assert.Equal(t, original, stored.Value)
 
 			for _, invalid := range []string{
 				`{}`, `null`, `{"targets":null}`, `{"targets":{}}`, `{"targets":[]} {"targets":[]}`, `{"targets":[]} trailing`,
@@ -362,12 +373,14 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				orderedToken.Id, orderedToken.Key, orderedToken.UserId, orderedToken.Group = 0, "ordered-private-key", orderedOwner.Id, "ordered"
 				require.NoError(t, db.Create(&orderedToken).Error)
 				require.NoError(t, db.Create(&model.Ability{Group: "ordered", Model: "monitor-model", ChannelId: 2, Enabled: true}).Error)
-				orderedBody := fmt.Sprintf(`{"targets":[{"group":"ordered","model":"monitor-model","probe_token_id":%d,"probe_protocol":"responses","max_output_tokens":64},{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"chat_completions","max_output_tokens":128}]}`, orderedToken.Id, valid.Id)
+				orderedBody := fmt.Sprintf(`{"targets":[{"group":"ordered","model":"monitor-model","probe_token_id":%d,"probe_protocol":"responses","max_output_tokens":64,"vendor":"  厂商甲  "},{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_protocol":"chat_completions","max_output_tokens":128,"vendor":"厂商乙"}]}`, orderedToken.Id, valid.Id)
 				saved := request(http.MethodPut, orderedBody)
 				require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
 				assert.Contains(t, saved.Body.String(), `"probe_protocol":"responses"`)
 				assert.Contains(t, saved.Body.String(), `"max_output_tokens":64`)
 				assert.Contains(t, saved.Body.String(), `"max_output_tokens":128`)
+				assert.Contains(t, saved.Body.String(), `"vendor":"厂商甲"`)
+				assert.Contains(t, saved.Body.String(), `"vendor":"厂商乙"`)
 				model.InitOptionMap()
 				reloaded := request(http.MethodGet, "")
 				require.Equal(t, http.StatusOK, reloaded.Code)
@@ -396,6 +409,8 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				require.Len(t, visible.Data.Targets, 2)
 				assert.Equal(t, "ordered", visible.Data.Targets[0].Group)
 				assert.Equal(t, "default", visible.Data.Targets[1].Group)
+				assert.Equal(t, "厂商甲", visible.Data.Targets[0].Vendor)
+				assert.Equal(t, "厂商乙", visible.Data.Targets[1].Vendor)
 				assert.NotContains(t, status.Body.String(), orderedToken.Key)
 			})
 

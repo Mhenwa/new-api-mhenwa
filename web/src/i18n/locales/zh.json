@@ -7462,6 +7462,14 @@
     "Output limit must be between 1 and 4096 tokens": "输出上限须为 1 到 4096 Token",
     "Service status group order": "服务状态分组顺序",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "拖动分组或使用上下按钮调整。保存后应用到服务状态页，同组模型会一起移动。",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "输出上限包含思考 Token。思考模型可适当提高上限，按实际用量计费。"
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "输出上限包含思考 Token。思考模型可适当提高上限，按实际用量计费。",
+    "Group vendor": "厂商",
+    "All vendors": "全部厂商",
+    "Unassigned vendor": "未分类",
+    "Vendor for {{group}}": "{{group}} 的厂商",
+    "Select or enter a vendor": "选择或输入厂商名称",
+    "channel status vendor names must not contain control characters": "渠道状态监控的厂商名称不能包含控制字符",
+    "channel status vendor names must be at most 64 characters": "渠道状态监控的厂商名称不能超过 64 个字符",
+    "all channel status targets in the same group must use the same vendor": "同一分组的所有渠道状态监控目标必须使用同一厂商"
   }
 }

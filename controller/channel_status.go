@@ -14,6 +14,7 @@ import (
 
 type channelStatusTargetResponse struct {
 	channelstatus.TargetStatus
+	Vendor         string                      `json:"vendor,omitempty"`
 	EffectiveRatio float64                     `json:"effective_ratio"`
 	History        channelstatus.TargetHistory `json:"history"`
 }
@@ -72,6 +73,7 @@ func GetChannelStatus(c *gin.Context) {
 		}
 		statuses = append(statuses, channelStatusTargetResponse{
 			TargetStatus:   status,
+			Vendor:         target.Vendor,
 			EffectiveRatio: service.GetUserGroupRatio(userGroup, target.Group),
 			History:        history,
 		})

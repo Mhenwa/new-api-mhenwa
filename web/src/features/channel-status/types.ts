@@ -41,6 +41,7 @@ export interface ChannelHistory {
 
 export interface ChannelStatusTarget {
   group: string
+  vendor?: string
   model: string
   status: ChannelStatus
   source: ChannelStatusSource

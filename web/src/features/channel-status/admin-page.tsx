@@ -127,6 +127,9 @@ export function ChannelStatusAdminPage() {
       }
       if (token) break
     }
+    nextTarget.vendor = targets.find(
+      (target) => target.group === nextTarget.group
+    )?.vendor
     rows.append(nextTarget, { shouldFocus: false })
   }
 

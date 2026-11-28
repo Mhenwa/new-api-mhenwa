@@ -1,6 +1,7 @@
 package channelstatus
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -31,6 +32,7 @@ func TestLoadTargetsUsesDatabaseOptionOverEnvironment(t *testing.T) {
 	assert.Equal(t, 30, targets[0].TimeoutSeconds)
 	assert.Equal(t, ProbeProtocolChatCompletions, targets[0].ProbeProtocol)
 	assert.Equal(t, 8, targets[0].MaxOutputTokens)
+	assert.Empty(t, targets[0].Vendor, "legacy configuration remains unassigned")
 	assert.True(t, IsConfigured())
 }
 
@@ -121,4 +123,37 @@ func TestValidateTargetsPreservesConfiguredOrderAndPerTargetProbeSettings(t *tes
 	assert.Equal(t, "a-first-alphabetically", targets[1].Group)
 	assert.Equal(t, 4096, targets[1].MaxOutputTokens)
 	assert.Equal(t, 1, targets[2].MaxOutputTokens)
+}
+
+func TestValidateTargetsNormalizesGroupVendors(t *testing.T) {
+	for _, test := range []struct {
+		name, first, second, want, wantError string
+	}{
+		{name: "legacy unassigned group"},
+		{name: "same vendor after trimming", first: "  厂商 A  ", second: "厂商 A", want: "厂商 A"},
+		{name: "unicode name at limit", first: strings.Repeat("厂", 64), second: strings.Repeat("厂", 64), want: strings.Repeat("厂", 64)},
+		{name: "name exceeds limit", first: strings.Repeat("厂", 65), wantError: "at most 64 characters"},
+		{name: "embedded control", first: "Vendor\x00A", wantError: "control characters"},
+		{name: "leading control is rejected before trim", first: "\tVendor", wantError: "control characters"},
+		{name: "C1 control", first: "Vendor\u0085A", wantError: "control characters"},
+		{name: "conflicting vendors", first: "Vendor A", second: "Vendor B", wantError: "same vendor"},
+		{name: "assigned and unassigned conflict", first: "Vendor A", wantError: "same vendor"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			targets := []Target{
+				{Group: " group ", Model: "first", ProbeTokenID: 1, Vendor: test.first},
+				{Group: "group", Model: "second", ProbeTokenID: 2, Vendor: test.second},
+			}
+			err := ValidateTargets(targets)
+			if test.wantError != "" {
+				require.ErrorContains(t, err, test.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.want, targets[0].Vendor)
+			assert.Equal(t, test.want, targets[1].Vendor)
+			assert.Equal(t, "first", targets[0].Model)
+			assert.Equal(t, "second", targets[1].Model)
+		})
+	}
 }

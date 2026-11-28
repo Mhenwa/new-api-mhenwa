@@ -33,6 +33,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from '@/components/ui/input-group'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { toIntlLocale } from '@/i18n/languages'
 import { ROLE } from '@/lib/roles'
 import { useAuthStore } from '@/stores/auth-store'
@@ -52,9 +53,19 @@ export function ChannelStatusPage() {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const data = query.data
   const [search, setSearch] = useState('')
+  const [vendorFilter, setVendorFilter] = useState('')
   const [view, setView] = useState<DataTableViewMode>('card')
+  const targets = data?.targets ?? []
+  const vendors = [...new Set(targets.map((target) => target.vendor ?? ''))]
+  const selectedVendor = vendors.find(
+    (vendor) => `vendor:${vendor}` === vendorFilter
+  )
+  const vendorTargets =
+    selectedVendor === undefined
+      ? targets
+      : targets.filter((target) => (target.vendor ?? '') === selectedVendor)
   const normalizedSearch = search.trim().toLocaleLowerCase(locale)
-  const visibleTargets = (data?.targets ?? []).filter(
+  const visibleTargets = vendorTargets.filter(
     (target) =>
       !normalizedSearch ||
       `${target.group} ${target.model}`
@@ -63,6 +74,7 @@ export function ChannelStatusPage() {
   )
   const resetFilters = () => {
     setSearch('')
+    setVendorFilter('')
   }
 
   let content = <LoadingState className='min-h-[240px]' />
@@ -120,7 +132,7 @@ export function ChannelStatusPage() {
             {t('Refresh failed. Showing the last available status.')}
           </div>
         )}
-        <StatusSummary targets={data.targets} locale={locale} />
+        <StatusSummary targets={vendorTargets} locale={locale} />
         <section className='space-y-4' aria-label={t('Monitored routes')}>
           <div className='flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between'>
             <div>
@@ -132,6 +144,23 @@ export function ChannelStatusPage() {
               </p>
             </div>
             <div className='flex flex-wrap items-center gap-2'>
+              {vendors.some(Boolean) && (
+                <NativeSelect
+                  aria-label={t('Group vendor')}
+                  value={selectedVendor === undefined ? '' : vendorFilter}
+                  onChange={(event) => setVendorFilter(event.target.value)}
+                  className='max-w-full sm:max-w-64'
+                >
+                  <NativeSelectOption value=''>
+                    {t('All vendors')}
+                  </NativeSelectOption>
+                  {vendors.map((vendor) => (
+                    <NativeSelectOption key={vendor} value={`vendor:${vendor}`}>
+                      {vendor || t('Unassigned vendor')}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+              )}
               <InputGroup className='w-full sm:w-64'>
                 <InputGroupAddon>
                   <Search className='size-3.5' aria-hidden='true' />
@@ -145,11 +174,12 @@ export function ChannelStatusPage() {
                 />
               </InputGroup>
               <DataTableViewModeToggle value={view} onChange={setView} />
-              {search && visibleTargets.length > 0 && (
-                <Button variant='ghost' size='sm' onClick={resetFilters}>
-                  {t('Reset filters')}
-                </Button>
-              )}
+              {(search || selectedVendor !== undefined) &&
+                visibleTargets.length > 0 && (
+                  <Button variant='ghost' size='sm' onClick={resetFilters}>
+                    {t('Reset filters')}
+                  </Button>
+                )}
             </div>
           </div>
           {routeContent}

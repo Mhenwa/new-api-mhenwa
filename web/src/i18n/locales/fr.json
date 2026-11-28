@@ -7461,6 +7461,14 @@
     "Output limit must be between 1 and 4096 tokens": "La limite de sortie doit être comprise entre 1 et 4096 tokens",
     "Service status group order": "Ordre des groupes dans l’état du service",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Déplacez les groupes ou utilisez les flèches. Après enregistrement, cet ordre est appliqué à la page d’état du service en conservant les modèles de chaque groupe ensemble.",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "La limite inclut les tokens de raisonnement. Augmentez-la pour les modèles de raisonnement ; seule l’utilisation réelle est facturée."
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "La limite inclut les tokens de raisonnement. Augmentez-la pour les modèles de raisonnement ; seule l’utilisation réelle est facturée.",
+    "Group vendor": "Fournisseur",
+    "All vendors": "Tous les fournisseurs",
+    "Unassigned vendor": "Sans fournisseur",
+    "Vendor for {{group}}": "Fournisseur du groupe {{group}}",
+    "Select or enter a vendor": "Sélectionnez un fournisseur ou saisissez son nom",
+    "channel status vendor names must not contain control characters": "Les noms des fournisseurs du suivi des canaux ne doivent contenir aucun caractère de contrôle.",
+    "channel status vendor names must be at most 64 characters": "Les noms des fournisseurs du suivi des canaux ne doivent pas dépasser 64 caractères.",
+    "all channel status targets in the same group must use the same vendor": "Toutes les cibles de suivi des canaux d’un même groupe doivent utiliser le même fournisseur."
   }
 }

@@ -7461,6 +7461,14 @@
     "Output limit must be between 1 and 4096 tokens": "出力上限は1〜4096トークンにしてください",
     "Service status group order": "サービス状態のグループ順序",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "グループをドラッグするか矢印で並べ替えます。保存するとサービス状態ページに反映され、同じグループのモデルは一緒に移動します。",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "出力上限には推論トークンも含まれます。推論モデルでは上限を増やしてください。課金は実際の使用量に基づきます。"
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "出力上限には推論トークンも含まれます。推論モデルでは上限を増やしてください。課金は実際の使用量に基づきます。",
+    "Group vendor": "ベンダー",
+    "All vendors": "すべてのベンダー",
+    "Unassigned vendor": "未分類",
+    "Vendor for {{group}}": "{{group}} のベンダー",
+    "Select or enter a vendor": "ベンダーを選択するか、名前を入力",
+    "channel status vendor names must not contain control characters": "チャネル監視のベンダー名に制御文字は使用できません",
+    "channel status vendor names must be at most 64 characters": "チャネル監視のベンダー名は64文字以内で入力してください",
+    "all channel status targets in the same group must use the same vendor": "同じグループ内のすべてのチャネル監視対象に同じベンダーを指定してください"
   }
 }

@@ -2,6 +2,7 @@ import { api } from '@/lib/api'
 
 export type ChannelStatusMonitorTarget = {
   group: string
+  vendor?: string
   model: string
   probe_token_id: number
   interval_seconds: number

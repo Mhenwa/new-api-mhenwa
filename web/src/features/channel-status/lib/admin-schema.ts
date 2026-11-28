@@ -8,6 +8,7 @@ import type {
 
 const targetSchema = z.object({
   group: z.string(),
+  vendor: z.string().optional(),
   model: z.string(),
   probe_token_id: z.number(),
   interval_seconds: z.number().optional().default(300),
@@ -61,6 +62,20 @@ export function createMonitorFormSchema(
         .array(
           z.object({
             group: z.string().min(1, t('Select a valid group')),
+            vendor: z
+              .string()
+              .refine(
+                (name) => !/\p{Cc}/u.test(name),
+                t(
+                  'channel status vendor names must not contain control characters'
+                )
+              )
+              .trim()
+              .refine(
+                (name) => [...name].length <= 64,
+                t('channel status vendor names must be at most 64 characters')
+              )
+              .optional(),
             model: z.string().min(1, t('Select a valid model for this group')),
             probe_token_id: z
               .number()

@@ -7461,6 +7461,14 @@
     "Output limit must be between 1 and 4096 tokens": "Лимит вывода должен быть от 1 до 4096 токенов",
     "Service status group order": "Порядок групп на странице состояния",
     "Drag groups or use the arrow buttons. Saving applies this order to the service status page and keeps each group’s models together.": "Перетаскивайте группы или используйте стрелки. После сохранения порядок применяется на странице состояния, а модели каждой группы остаются вместе.",
-    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Лимит включает токены рассуждений. Увеличьте его для моделей рассуждений; оплачивается только фактическое использование."
+    "Output limits include reasoning tokens. Increase the limit for thinking models; only actual usage is charged.": "Лимит включает токены рассуждений. Увеличьте его для моделей рассуждений; оплачивается только фактическое использование.",
+    "Group vendor": "Поставщик",
+    "All vendors": "Все поставщики",
+    "Unassigned vendor": "Без поставщика",
+    "Vendor for {{group}}": "Поставщик группы {{group}}",
+    "Select or enter a vendor": "Выберите поставщика или введите его название",
+    "channel status vendor names must not contain control characters": "Названия поставщиков для мониторинга каналов не должны содержать управляющих символов.",
+    "channel status vendor names must be at most 64 characters": "Название поставщика для мониторинга каналов не должно превышать 64 символа.",
+    "all channel status targets in the same group must use the same vendor": "У всех объектов мониторинга каналов в одной группе должен быть один и тот же поставщик."
   }
 }

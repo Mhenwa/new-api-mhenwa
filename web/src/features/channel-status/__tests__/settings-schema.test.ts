@@ -17,6 +17,20 @@ const metadata = {
 }
 
 describe('monitor protocol and output settings', () => {
+  it('trims vendor names and validates the 64-character limit by Unicode code points', () => {
+    const data = monitorDataSchema.parse(metadata)
+    const form = createMonitorFormSchema(data, (key) => key)
+    const vendor = '🌟'.repeat(64)
+    const target = { ...data.targets[0], vendor: ` ${vendor} ` }
+    expect(form.parse({ targets: [target] }).targets[0].vendor).toBe(vendor)
+    for (const invalid of [`${vendor}x`, 'vendor\t']) {
+      expect(
+        form.safeParse({ targets: [{ ...target, vendor: invalid }] }).error
+          ?.issues[0].path
+      ).toEqual(['targets', 0, 'vendor'])
+    }
+  })
+
   it('loads legacy targets with their existing Chat and eight-token behavior', () => {
     expect(monitorDataSchema.parse(metadata).targets[0]).toEqual({
       ...legacyTarget,

@@ -3,6 +3,8 @@ import { useFormContext, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 
 import { AutoGroupOrderItem } from '@/components/auto-group-order-item'
+import { ComboboxInput } from '@/components/ui/combobox-input'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 
 import type { MonitorFormValues } from '../lib/admin-schema'
 
@@ -14,6 +16,25 @@ export function MonitorGroupOrder(props: {
   const form = useFormContext<MonitorFormValues>()
   const targets = useWatch({ control: form.control, name: 'targets' })
   const groups = [...new Set(targets.map((target) => target.group))]
+  const vendorNames = new Set(
+    targets
+      .map((target) => target.vendor?.trim())
+      .filter((name): name is string => Boolean(name))
+  )
+  const vendorOptions = [...vendorNames].map((name) => ({
+    value: name,
+    label: name,
+  }))
+  const errors = form.formState.errors.targets
+
+  const setGroupVendor = (group: string, vendor: string) => {
+    targets.forEach((target, index) => {
+      if (target.group === group) {
+        form.setValue(`targets.${index}.vendor`, vendor, { shouldDirty: true })
+      }
+    })
+    if (form.formState.isSubmitted) void form.trigger('targets')
+  }
 
   const reorderGroups = (order: string[]) => {
     if (props.disabled) return
@@ -46,16 +67,43 @@ export function MonitorGroupOrder(props: {
         onReorder={reorderGroups}
         className='flex flex-col gap-2'
       >
-        {groups.map((group, index) => (
-          <AutoGroupOrderItem
-            key={group}
-            group={group}
-            index={index}
-            count={groups.length}
-            onMove={moveGroup}
-            disabled={props.disabled}
-          />
-        ))}
+        {groups.map((group, index) => {
+          const targetIndex = targets.findIndex(
+            (target) => target.group === group
+          )
+          const error = errors?.[targetIndex]?.vendor?.message
+          return (
+            <AutoGroupOrderItem
+              key={group}
+              group={group}
+              index={index}
+              count={groups.length}
+              onMove={moveGroup}
+              disabled={props.disabled}
+            >
+              <Field
+                className='w-full sm:ml-auto sm:max-w-64'
+                data-invalid={Boolean(error)}
+              >
+                <FieldLabel htmlFor={`monitor-group-vendor-${index}`}>
+                  {t('Group vendor')}
+                </FieldLabel>
+                <ComboboxInput
+                  id={`monitor-group-vendor-${index}`}
+                  aria-label={t('Vendor for {{group}}', { group })}
+                  aria-invalid={Boolean(error)}
+                  placeholder={t('Select or enter a vendor')}
+                  value={targets[targetIndex].vendor ?? ''}
+                  options={vendorOptions}
+                  onValueChange={(vendor) => setGroupVendor(group, vendor)}
+                  allowCustomValue
+                  disabled={props.disabled}
+                />
+                <FieldError>{error}</FieldError>
+              </Field>
+            </AutoGroupOrderItem>
+          )
+        })}
       </Reorder.Group>
     </section>
   )

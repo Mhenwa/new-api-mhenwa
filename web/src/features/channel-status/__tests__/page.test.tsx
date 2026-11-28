@@ -169,6 +169,94 @@ function renderAdminPage(protectedRoute = false, strictMode = false) {
 }
 
 describe('channel status settings page', () => {
+  it('saves one vendor per group when typing a name, reusing it and clearing it', async () => {
+    const first = { ...monitorResponse.data.targets[0], vendor: 'Old vendor' }
+    const premium = {
+      ...monitorResponse.data.targets[0],
+      group: 'premium',
+      model: 'mhenwa-pro',
+      probe_token_id: 23,
+    }
+    const data = { ...monitorResponse.data, targets: [first, premium] }
+    const reasoner = {
+      ...monitorResponse.data.targets[0],
+      model: 'mhenwa-reasoner',
+      probe_token_id: 22,
+      max_output_tokens: 64,
+    }
+    const assigned = [first, premium, reasoner].map((target) => ({
+      ...target,
+      vendor: 'New vendor',
+    }))
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: { success: true, data },
+    } as never)
+    vi.mocked(api.put)
+      .mockResolvedValueOnce({
+        data: { success: true, data: { ...data, targets: assigned } },
+      } as never)
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            ...data,
+            targets: [monitorResponse.data.targets[0], assigned[1], reasoner],
+          },
+        },
+      } as never)
+    const user = userEvent.setup()
+    renderAdminPage()
+
+    const standardInput = await screen.findByRole('combobox', {
+      name: 'Vendor for standard',
+    })
+    expect(standardInput).toHaveValue('Old vendor')
+    await user.clear(standardInput)
+    await user.type(standardInput, 'New vendor')
+    const premiumInput = screen.getByRole('combobox', {
+      name: 'Vendor for premium',
+    })
+    await user.click(premiumInput)
+    await user.click(await screen.findByRole('option', { name: 'New vendor' }))
+    await user.click(screen.getByRole('button', { name: 'Add route' }))
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenLastCalledWith(
+        '/api/admin/channel-status/targets',
+        { targets: assigned },
+        expect.anything()
+      )
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Save settings' })
+      ).toBeDisabled()
+    )
+    await user.clear(
+      screen.getByRole('combobox', { name: 'Vendor for standard' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() =>
+      expect(api.put).toHaveBeenLastCalledWith(
+        '/api/admin/channel-status/targets',
+        {
+          targets: [
+            { ...assigned[0], vendor: '' },
+            assigned[1],
+            { ...assigned[2], vendor: '' },
+          ],
+        },
+        expect.anything()
+      )
+    )
+    expect(
+      screen.getByRole('combobox', { name: 'Vendor for standard' })
+    ).toHaveValue('')
+    expect(
+      screen.getByRole('combobox', { name: 'Vendor for premium' })
+    ).toHaveValue('New vendor')
+  })
+
   it('saves the selected probe protocol and enlarged output budget', async () => {
     const selected = {
       ...monitorResponse.data.targets[0],
@@ -434,7 +522,7 @@ describe('channel status settings page', () => {
     ).toHaveTextContent('chat probe')
   })
 
-  it('uses mobile native selectors and submits the model and key chosen after changing groups', async () => {
+  it('uses mobile native selectors and submits the chosen model and key with the destination group vendor', async () => {
     const matchMedia = window.matchMedia
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => {
       const result = matchMedia(query)
@@ -445,6 +533,7 @@ describe('channel status settings page', () => {
     })
     const selected = {
       group: 'premium',
+      vendor: 'Premium vendor',
       model: 'mhenwa-pro',
       probe_token_id: 24,
       interval_seconds: 300,
@@ -452,13 +541,29 @@ describe('channel status settings page', () => {
       probe_protocol: 'chat_completions',
       max_output_tokens: 8,
     }
+    const other = {
+      ...monitorResponse.data.targets[0],
+      group: 'premium',
+      vendor: 'Premium vendor',
+      model: 'premium-vision',
+      probe_token_id: 25,
+    }
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {
         ...monitorResponse,
         data: {
           ...monitorResponse.data,
+          targets: [
+            { ...monitorResponse.data.targets[0], vendor: 'Standard vendor' },
+            other,
+          ],
+          models_by_group: {
+            ...monitorResponse.data.models_by_group,
+            premium: ['mhenwa-pro', 'premium-vision'],
+          },
           probe_tokens: [
             ...monitorResponse.data.probe_tokens,
+            { id: 25, group: 'premium', models: ['premium-vision'] },
             {
               id: 24,
               name: 'premium backup',
@@ -472,7 +577,7 @@ describe('channel status settings page', () => {
     vi.mocked(api.put).mockResolvedValueOnce({
       data: {
         ...monitorResponse,
-        data: { ...monitorResponse.data, targets: [selected] },
+        data: { ...monitorResponse.data, targets: [selected, other] },
       },
     } as never)
     const user = userEvent.setup()
@@ -502,7 +607,7 @@ describe('channel status settings page', () => {
     await waitFor(() =>
       expect(api.put).toHaveBeenCalledWith(
         '/api/admin/channel-status/targets',
-        { targets: [selected] },
+        { targets: [selected, other] },
         { skipBusinessError: true, skipErrorHandler: true }
       )
     )
@@ -989,6 +1094,89 @@ afterEach(() => {
 })
 
 describe('channel status page', () => {
+  it('filters cards, summary and table by vendor and combines the filter with model search', async () => {
+    const route = statusResponse.data.targets[0]
+    const targets = [
+      { ...route, group: 'z-first', model: 'model-1', vendor: 'Acme' },
+      { ...route, group: 'legacy', model: 'model-legacy', status: 'error' },
+      { ...route, group: 'a-second', model: 'model-2', vendor: 'Acme' },
+      { ...route, group: 'other', model: 'model-3', vendor: 'Beta' },
+    ]
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: { success: true, data: { targets } },
+    } as never)
+    const user = userEvent.setup()
+    renderPage()
+    const select = await screen.findByRole('combobox', { name: 'Group vendor' })
+    expect(within(select).getAllByRole('option')).toHaveLength(4)
+    expect(screen.getAllByRole('article')).toHaveLength(4)
+    await user.selectOptions(
+      select,
+      within(select).getByRole('option', { name: 'Acme' })
+    )
+    expect(
+      screen
+        .getAllByRole('article')
+        .map((card) => card.getAttribute('aria-label'))
+    ).toEqual(['z-first / model-1', 'a-second / model-2'])
+    expect(
+      within(screen.getByRole('region', { name: 'Status summary' })).getByText(
+        'All monitored routes are healthy'
+      )
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Table view' }))
+    const table = within(screen.getByRole('table'))
+    expect(table.getAllByRole('row')).toHaveLength(3)
+    const search = screen.getByRole('searchbox', {
+      name: 'Search groups or models',
+    })
+    await user.type(search, 'model-2')
+    expect(table.getAllByRole('row')).toHaveLength(2)
+    expect(table.getByText('a-second')).toBeVisible()
+    await user.selectOptions(
+      select,
+      within(select).getByRole('option', { name: 'Unassigned vendor' })
+    )
+    expect(screen.getByText('No matching routes')).toBeVisible()
+    await user.clear(search)
+    expect(within(screen.getByRole('table')).getByText('legacy')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }))
+    expect(select).toHaveDisplayValue('All vendors')
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(
+      5
+    )
+  })
+
+  it('shows all remaining routes when the selected vendor disappears on refresh', async () => {
+    const route = statusResponse.data.targets[0]
+    const remaining = { ...route, group: 'remaining', vendor: 'Second' }
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: { targets: [{ ...route, vendor: 'First' }, remaining] },
+        },
+      } as never)
+      .mockResolvedValueOnce({
+        data: { success: true, data: { targets: [remaining] } },
+      } as never)
+    const user = userEvent.setup()
+    renderPage()
+    const select = await screen.findByRole('combobox', { name: 'Group vendor' })
+    await user.selectOptions(
+      select,
+      within(select).getByRole('option', { name: 'First' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+    expect(
+      await screen.findByRole('article', { name: 'remaining / mhenwa-chat' })
+    ).toBeVisible()
+    expect(select).toHaveDisplayValue('All vendors')
+    expect(
+      within(select).queryByRole('option', { name: 'First' })
+    ).not.toBeInTheDocument()
+  })
+
   it('preserves configured group order in cards and table across language changes', async () => {
     vi.mocked(api.get).mockResolvedValueOnce({
       data: {
