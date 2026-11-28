@@ -18,6 +18,7 @@
 - 主动探测使用固定短提示词的流式请求，记录首个非空内容时间、总耗时和输出速度。每个目标可选择 Chat Completions 或 Responses，并设置 1–4096 的输出 Token 上限。
 - 旧配置省略协议和输出上限时继续使用 Chat Completions / 8 Token；管理页新建目标默认 64 Token。思考模型可按目标提高预算，例如 `deepseek free` 使用 64；这只是请求上限，实际用量仍由模型返回。
 - Responses 目标调用 `/v1/responses`，发送 `input` 和 `max_output_tokens`；Chat 目标调用 `/v1/chat/completions`，发送 `messages`、`max_tokens` 和 `stream_options.include_usage`。不自动切协议或重复请求。
+- 每个目标可选择 `default`、`codex`、`claude_code`、`opencode` 或 `dsh` 模拟客户端，只改变请求体形态以复现该客户端的消息与字段约定（`dsh` 使用 `developer` 指令消息、`store:false`、Chat 侧 `max_completion_tokens`，Responses 侧输出上限不低于 16 Token）。上游 User-Agent 始终是监控标记，不会冒充真实客户端。
 - Responses 必须同时收到正文增量和成功完成事件；失败、不完整、取消、流内错误、提前结束或仅思考内容不能被标为健康。
 - 管理页支持拖动、上下按钮及键盘调整分组顺序；移动时同组模型保持在一起。保存后的目标数组顺序即服务状态卡片和表格的显示顺序，用户权限过滤只移除不可见目标，不另行按名称排序。
 - 管理员可以在分组顺序列表中为整个分组填写厂商名称，留空即为未分配厂商。服务状态页从当前用户可见的监测目标提取厂商选项，筛选同时作用于状态概览、卡片和表格，分组保留配置中的相对顺序。

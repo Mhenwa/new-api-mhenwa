@@ -28,6 +28,11 @@ var errProbeCanceledByReal = errors.New("probe canceled by real request")
 
 const probeUserAgent = "NewAPI-StatusProbe"
 
+// dsh raises a Responses output budget below 16 tokens before it issues the
+// request, so a smaller probe budget would exercise a request no real client
+// sends. The chat protocol keeps the configured budget unchanged.
+const probeMinResponsesOutputTokens = 16
+
 // MarkProbeUpstream identifies scheduled HTTP probes to the provider. Only the
 // literal monitor name is propagated, never an arbitrary inbound user agent.
 func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, header http.Header) {
@@ -310,6 +315,21 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 		messages = append(messages, map[string]any{"role": "system", "content": instructions})
 	case ProbeClientOpenCode:
 		messages = append(messages, map[string]any{"role": "system", "content": instructions})
+	case ProbeClientDsh:
+		// dsh keeps its instruction as a developer message in both protocols,
+		// leaves the chat prompt a plain string, sends Responses content as
+		// input_text parts, disables storage and names the chat output cap
+		// max_completion_tokens. Only the body is simulated: the upstream user
+		// agent stays the monitor marker, as for every other fixture.
+		body["store"] = false
+		messages = append(messages, map[string]any{"role": "developer", "content": instructions})
+		if target.ProbeProtocol == ProbeProtocolResponses {
+			user["content"] = []map[string]string{{"type": partType, "text": prompt}}
+			body["max_output_tokens"] = max(target.MaxOutputTokens, probeMinResponsesOutputTokens)
+		} else {
+			delete(body, "max_tokens")
+			body["max_completion_tokens"] = target.MaxOutputTokens
+		}
 	}
 	body[messagesField] = append(messages, user)
 	encoded, err := common.Marshal(body)

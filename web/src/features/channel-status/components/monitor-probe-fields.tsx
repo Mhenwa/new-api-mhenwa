@@ -33,6 +33,7 @@ export function MonitorProbeFields(props: {
     { value: 'codex', label: 'Codex CLI' },
     { value: 'claude_code', label: 'Claude Code' },
     { value: 'opencode', label: 'OpenCode' },
+    { value: 'dsh', label: 'DeepSeek Harness' },
   ]
 
   return (

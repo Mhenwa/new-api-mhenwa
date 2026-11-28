@@ -40,17 +40,20 @@ describe('monitor protocol and output settings', () => {
     })
   })
 
-  it('preserves a Responses protocol and a larger output budget when loading saved settings', () => {
-    const target = {
-      ...legacyTarget,
-      probe_protocol: 'responses',
-      probe_client: 'codex',
-      max_output_tokens: 64,
+  it.each(['codex', 'dsh'])(
+    'preserves a Responses protocol, the %s simulated client and a larger output budget when loading saved settings',
+    (probeClient) => {
+      const target = {
+        ...legacyTarget,
+        probe_protocol: 'responses',
+        probe_client: probeClient,
+        max_output_tokens: 64,
+      }
+      expect(
+        monitorDataSchema.parse({ ...metadata, targets: [target] }).targets[0]
+      ).toEqual(target)
     }
-    expect(
-      monitorDataSchema.parse({ ...metadata, targets: [target] }).targets[0]
-    ).toEqual(target)
-  })
+  )
 
   it.each([0, -1, 4097, 1.5, Number.NaN])(
     'rejects output budget %s before submitting settings',
