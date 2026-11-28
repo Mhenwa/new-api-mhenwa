@@ -1225,6 +1225,12 @@ describe('channel status page', () => {
       group.compareDocumentPosition(route) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(group).toHaveClass('grid-cols-2', 'sm:flex-wrap')
+    for (const name of ['All vendors', vendor]) {
+      expect(within(group).getByText(name).closest('label')).toHaveClass(
+        'sm:grow',
+        'sm:basis-[138px]'
+      )
+    }
     expect(
       within(group).getByRole('radio', { name: vendor })
     ).toHaveAccessibleName(vendor)

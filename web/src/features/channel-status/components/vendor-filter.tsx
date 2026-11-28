@@ -124,7 +124,7 @@ export function VendorFilter(props: {
             <Label
               key={value}
               htmlFor={id}
-              className='bg-card has-focus-visible:outline-ring relative h-22 min-w-0 cursor-pointer flex-col justify-center gap-2 rounded-2xl border px-2 text-center transition-colors hover:border-teal-500/60 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-data-checked:border-teal-600 has-data-checked:bg-teal-500/5 has-data-checked:ring-1 has-data-checked:ring-teal-600 sm:h-[108px] sm:w-[138px] dark:has-data-checked:border-teal-400 dark:has-data-checked:ring-teal-400'
+              className='bg-card has-focus-visible:outline-ring relative h-22 min-w-0 cursor-pointer flex-col justify-center gap-2 rounded-2xl border px-2 text-center transition-colors hover:border-teal-500/60 has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-data-checked:border-teal-600 has-data-checked:bg-teal-500/5 has-data-checked:ring-1 has-data-checked:ring-teal-600 sm:h-[108px] sm:grow sm:basis-[138px] dark:has-data-checked:border-teal-400 dark:has-data-checked:ring-teal-400'
             >
               <RadioGroupItem id={id} value={value} className='sr-only' />
               <span
