@@ -7930,7 +7930,7 @@
     "all channel status targets in the same group must use the same vendor": "同じグループ内のすべてのチャネル監視対象に同じベンダーを指定してください",
     "Plugin routes": "プラグインルート",
     "{{on}} of {{total}} on": "{{total}} 件中 {{on}} 件オン",
-"Simulated request client": "リクエストクライアントの模擬",
+    "Simulated request client": "リクエストクライアントの模擬",
     "Default (no simulation)": "既定（模擬なし）",
     "Select a valid simulated client": "有効な模擬クライアントを選択してください",
     "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "クライアントのプリセットはプローブのメッセージ形式を変更します。プローブは自動リクエストとして送信され、上流のアクセス規則が適用されます。"

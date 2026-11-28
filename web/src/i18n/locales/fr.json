@@ -7930,7 +7930,7 @@
     "all channel status targets in the same group must use the same vendor": "Toutes les cibles de suivi des canaux d’un même groupe doivent utiliser le même fournisseur.",
     "Plugin routes": "Routes du plugin",
     "{{on}} of {{total}} on": "{{on}} sur {{total}} activées",
-"Simulated request client": "Client de requête simulé",
+    "Simulated request client": "Client de requête simulé",
     "Default (no simulation)": "Par défaut (sans simulation)",
     "Select a valid simulated client": "Sélectionnez un client simulé valide",
     "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Le profil client modifie le format du message de sonde. La sonde se présente comme automatisée et les règles d’accès du fournisseur s’appliquent."

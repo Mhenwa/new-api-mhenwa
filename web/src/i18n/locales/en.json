@@ -7931,7 +7931,7 @@
     "all channel status targets in the same group must use the same vendor": "all channel status targets in the same group must use the same vendor",
     "Plugin routes": "Plugin routes",
     "{{on}} of {{total}} on": "{{on}} of {{total}} on",
-"Simulated request client": "Simulated request client",
+    "Simulated request client": "Simulated request client",
     "Default (no simulation)": "Default (no simulation)",
     "Select a valid simulated client": "Select a valid simulated client",
     "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply."
