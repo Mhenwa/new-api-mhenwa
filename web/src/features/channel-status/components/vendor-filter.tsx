@@ -24,6 +24,7 @@ import { IconBadge } from '@/components/ui/icon-badge'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { getLobeIcon, getLobeIconNames } from '@/lib/lobe-icon'
+import { cn } from '@/lib/utils'
 
 const brandNames = new Map(
   getLobeIconNames().map((name) => [name.toLowerCase(), name])
@@ -81,11 +82,12 @@ function VendorIcons(props: { vendor?: string }) {
     <IconBadge
       key={brand}
       size='lg'
-      className={
-        brand === 'OpenAI'
-          ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 [&>svg]:size-6'
-          : 'bg-muted/70 text-foreground [&>svg]:size-6'
-      }
+      className={cn(
+        'bg-muted/70 text-foreground [&>svg]:size-6',
+        brand === 'OpenAI' &&
+          'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        brand === 'Kimi.Color' && 'bg-slate-800'
+      )}
     >
       {getLobeIcon(brand, 24)}
     </IconBadge>
