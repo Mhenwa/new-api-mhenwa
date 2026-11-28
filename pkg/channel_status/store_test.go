@@ -234,7 +234,7 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 					assert.NotContains(t, body, "instructions")
 				case client == ProbeClientCodex && protocol == ProbeProtocolResponses:
 					require.Len(t, messages, 1)
-					assert.Contains(t, body["instructions"], "automated")
+					assert.Equal(t, probeCodexInstructions, body["instructions"])
 				default:
 					require.Len(t, messages, 2)
 					role := "system"
@@ -242,6 +242,9 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 						role = "developer"
 					}
 					assert.Equal(t, role, messages[0].(map[string]any)["role"])
+					if client == ProbeClientCodex {
+						assert.Equal(t, probeCodexInstructions, messages[0].(map[string]any)["content"])
+					}
 				}
 				if client == ProbeClientDsh && protocol == ProbeProtocolResponses {
 					// A budget under the protocol floor would never reach the model.
