@@ -33,14 +33,6 @@ const probeUserAgent = "NewAPI-StatusProbe"
 // sends. The chat protocol keeps the configured budget unchanged.
 const probeMinResponsesOutputTokens = 16
 
-// Some channels sit behind a client gate that only serves requests whose
-// instructions carry the Codex client prompt; every other body, including the
-// generic availability sentence, is refused with an HTTP 403 that says nothing
-// about channel health. The codex fixture therefore sends the prompt exactly as
-// the client does, and 180 characters are enough for that signature. Requests
-// keep the monitor user agent, so this never impersonates the client upstream.
-const probeCodexInstructions = "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and hel"
-
 // MarkProbeUpstream identifies scheduled HTTP probes to the provider. Only the
 // literal monitor name is propagated, never an arbitrary inbound user agent.
 func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, header http.Header) {
@@ -314,9 +306,9 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 	case ProbeClientCodex:
 		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
 		if target.ProbeProtocol == ProbeProtocolResponses {
-			body["instructions"] = probeCodexInstructions
+			body["instructions"] = instructions
 		} else {
-			messages = append(messages, map[string]any{"role": "developer", "content": probeCodexInstructions})
+			messages = append(messages, map[string]any{"role": "developer", "content": instructions})
 		}
 	case ProbeClientClaudeCode:
 		user["content"] = []map[string]string{{"type": partType, "text": prompt}}
