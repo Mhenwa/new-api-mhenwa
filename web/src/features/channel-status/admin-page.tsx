@@ -103,6 +103,7 @@ export function ChannelStatusAdminPage() {
       interval_seconds: 300,
       timeout_seconds: 30,
       probe_protocol: 'chat_completions',
+      probe_client: 'default',
       max_output_tokens: 64,
     }
     for (const group of data.groups) {
@@ -162,7 +163,7 @@ export function ChannelStatusAdminPage() {
   } else if (data) {
     routeContent = (
       <StaticDataTable
-        tableClassName='min-w-[1200px]'
+        tableClassName='min-w-[1400px]'
         tableProps={{ 'aria-label': t('Monitored group and model routes') }}
       >
         <TableHeader>
@@ -175,6 +176,9 @@ export function ChannelStatusAdminPage() {
             </TableHead>
             <TableHead className='w-40'>{t('Timeout (seconds)')}</TableHead>
             <TableHead className='w-44'>{t('Probe protocol')}</TableHead>
+            <TableHead className='w-48'>
+              {t('Simulated request client')}
+            </TableHead>
             <TableHead className='w-40'>{t('Maximum output tokens')}</TableHead>
             <TableHead className='w-12'>
               <span className='sr-only'>{t('Remove route')}</span>
@@ -310,6 +314,13 @@ export function ChannelStatusAdminPage() {
                   disabled={disabled}
                   onReorder={(targets) => rows.replace(targets)}
                 />
+              )}
+              {data && (
+                <p className='text-muted-foreground text-sm'>
+                  {t(
+                    'Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.'
+                  )}
+                </p>
               )}
               {routeContent}
               {data && rows.fields.length >= 100 && (

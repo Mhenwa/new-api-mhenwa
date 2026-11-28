@@ -7930,6 +7930,10 @@
     "channel status vendor names must be at most 64 characters": "渠道状态监控的厂商名称不能超过 64 个字符",
     "all channel status targets in the same group must use the same vendor": "同一分组的所有渠道状态监控目标必须使用同一厂商",
     "Plugin routes": "插件路由",
-    "{{on}} of {{total}} on": "已开启 {{on}}/{{total}}"
+    "{{on}} of {{total}} on": "已开启 {{on}}/{{total}}",
+"Simulated request client": "模拟请求客户端",
+    "Default (no simulation)": "默认（不模拟）",
+    "Select a valid simulated client": "请选择有效的模拟客户端",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "客户端预设调整探测消息格式。探测使用自动化身份，并遵循上游访问规则。"
   }
 }

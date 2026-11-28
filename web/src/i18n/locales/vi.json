@@ -7929,6 +7929,10 @@
     "channel status vendor names must be at most 64 characters": "Tên nhà cung cấp dùng để giám sát kênh không được vượt quá 64 ký tự.",
     "all channel status targets in the same group must use the same vendor": "Tất cả mục tiêu giám sát kênh trong cùng một nhóm phải dùng cùng một nhà cung cấp.",
     "Plugin routes": "Tuyến của plugin",
-    "{{on}} of {{total}} on": "Đã bật {{on}}/{{total}}"
+    "{{on}} of {{total}} on": "Đã bật {{on}}/{{total}}",
+"Simulated request client": "Mô phỏng ứng dụng gửi yêu cầu",
+    "Default (no simulation)": "Mặc định (không mô phỏng)",
+    "Select a valid simulated client": "Chọn ứng dụng mô phỏng hợp lệ",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Cấu hình máy khách thay đổi định dạng tin nhắn thăm dò. Yêu cầu thăm dò dùng danh tính tự động và tuân theo quy tắc truy cập của nhà cung cấp."
   }
 }

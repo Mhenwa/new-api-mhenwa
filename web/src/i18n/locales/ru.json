@@ -7929,6 +7929,10 @@
     "channel status vendor names must be at most 64 characters": "Название поставщика для мониторинга каналов не должно превышать 64 символа.",
     "all channel status targets in the same group must use the same vendor": "У всех объектов мониторинга каналов в одной группе должен быть один и тот же поставщик.",
     "Plugin routes": "Маршруты плагина",
-    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}"
+    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}",
+"Simulated request client": "Имитация клиента запроса",
+    "Default (no simulation)": "По умолчанию (без имитации)",
+    "Select a valid simulated client": "Выберите допустимый клиент для имитации",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Профиль клиента задаёт формат сообщения проверки. Запрос помечается как автоматический и подчиняется правилам доступа провайдера."
   }
 }

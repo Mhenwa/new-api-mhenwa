@@ -7929,6 +7929,10 @@
     "channel status vendor names must be at most 64 characters": "渠道狀態監控的廠商名稱不得超過 64 個字元",
     "all channel status targets in the same group must use the same vendor": "同一分組的所有渠道狀態監控目標必須使用同一廠商",
     "Plugin routes": "外掛路由",
-    "{{on}} of {{total}} on": "已開啟 {{on}}/{{total}}"
+    "{{on}} of {{total}} on": "已開啟 {{on}}/{{total}}",
+"Simulated request client": "模擬請求用戶端",
+    "Default (no simulation)": "預設（不模擬）",
+    "Select a valid simulated client": "請選擇有效的模擬用戶端",
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "用戶端預設會調整探測訊息格式。探測使用自動化身分，並遵循上游存取規則。"
   }
 }

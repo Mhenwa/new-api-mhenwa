@@ -26,6 +26,13 @@ const (
 )
 
 const (
+	ProbeClientDefault    = "default"
+	ProbeClientCodex      = "codex"
+	ProbeClientClaudeCode = "claude_code"
+	ProbeClientOpenCode   = "opencode"
+)
+
+const (
 	defaultIntervalSeconds = 300
 	defaultTimeoutSeconds  = 30
 	defaultMaxOutputTokens = 8
@@ -43,6 +50,7 @@ type Target struct {
 	ProbeProtocol   string `json:"probe_protocol,omitempty"`
 	MaxOutputTokens int    `json:"max_output_tokens,omitempty"`
 	Vendor          string `json:"vendor,omitempty"`
+	ProbeClient     string `json:"probe_client,omitempty"`
 }
 
 func LoadTargets() ([]Target, error) {
@@ -132,6 +140,14 @@ func ValidateTargets(targets []Target) error {
 		}
 		if targets[i].ProbeProtocol != ProbeProtocolChatCompletions && targets[i].ProbeProtocol != ProbeProtocolResponses {
 			return errors.New("channel status probe protocol must be chat_completions or responses")
+		}
+		if targets[i].ProbeClient == "" {
+			targets[i].ProbeClient = ProbeClientDefault
+		}
+		switch targets[i].ProbeClient {
+		case ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode:
+		default:
+			return errors.New("channel status probe client must be default, codex, claude_code or opencode")
 		}
 		if targets[i].MaxOutputTokens == 0 {
 			targets[i].MaxOutputTokens = defaultMaxOutputTokens
