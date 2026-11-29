@@ -283,7 +283,9 @@ describe('channel status settings page', () => {
     await user.click(
       screen.getByRole('combobox', { name: 'Simulated request client 1' })
     )
-    await user.click(await screen.findByRole('option', { name: 'Codex CLI' }))
+    await user.click(
+      await screen.findByRole('option', { name: 'Codex CLI (Codex prompt)' })
+    )
     await user.clear(budget)
     await user.type(budget, '64')
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
@@ -300,7 +302,7 @@ describe('channel status settings page', () => {
     ).toHaveTextContent('Responses')
     expect(
       screen.getByRole('combobox', { name: 'Simulated request client 1' })
-    ).toHaveTextContent('Codex CLI')
+    ).toHaveTextContent('Codex CLI (Codex prompt)')
     expect(budget).toHaveValue(64)
   })
 
