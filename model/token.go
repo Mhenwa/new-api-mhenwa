@@ -15,7 +15,7 @@ import (
 
 const (
 	PlaygroundTokenName  = "playgroud/GPT生图站"
-	PlaygroundTokenGroup = "GPT生图"
+	PlaygroundTokenGroup = "GPT 生图"
 )
 
 var sqlitePlaygroundTokenLock sync.Mutex

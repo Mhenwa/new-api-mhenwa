@@ -748,8 +748,7 @@ func TestPlaygroundTokenDatabaseMatrix(t *testing.T) {
 			common.SetDatabaseTypes(database.typ, database.typ)
 			require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}))
 			require.NoError(t, model.InitLogDB())
-			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","GPT生图":"Images"}`))
-			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"GPT生图":1}`))
+			configurePlaygroundTokenGroups(t, true, true)
 			versionSQL := "SELECT version()"
 			if database.name == "sqlite" {
 				versionSQL = "SELECT sqlite_version()"
@@ -760,6 +759,24 @@ func TestPlaygroundTokenDatabaseMatrix(t *testing.T) {
 			verifyPlaygroundToken(t)
 		})
 	}
+}
+
+func configurePlaygroundTokenGroups(t *testing.T, selectable, ratioConfigured bool) {
+	t.Helper()
+	groups := map[string]string{"default": "Default"}
+	ratios := map[string]int{"default": 1}
+	if selectable {
+		groups[model.PlaygroundTokenGroup] = "Images"
+	}
+	if ratioConfigured {
+		ratios[model.PlaygroundTokenGroup] = 1
+	}
+	groupJSON, err := common.Marshal(groups)
+	require.NoError(t, err)
+	ratioJSON, err := common.Marshal(ratios)
+	require.NoError(t, err)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(string(groupJSON)))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(string(ratioJSON)))
 }
 
 func newPlaygroundTokenUser(t *testing.T, name string) (*model.User, string) {
@@ -810,7 +827,7 @@ func verifyPlaygroundToken(t *testing.T) {
 		require.NoError(t, model.DB.First(&token, result.ID).Error)
 		assert.Equal(t, user.Id, token.UserId)
 		assert.Equal(t, "playgroud/GPT生图站", token.Name)
-		assert.Equal(t, "GPT生图", token.Group)
+		assert.Equal(t, "GPT 生图", token.Group)
 		assert.True(t, token.UnlimitedQuota)
 		assert.EqualValues(t, -1, token.ExpiredTime)
 		assert.Equal(t, "sk-"+token.Key, result.Key)
@@ -884,18 +901,16 @@ func verifyPlaygroundToken(t *testing.T) {
 
 	t.Run("denies unavailable group before creating or revealing credentials", func(t *testing.T) {
 		_, jwt := newPlaygroundTokenUser(t, "group-owner")
-		for _, test := range []struct{ groups, ratios string }{
-			{`{"default":"Default"}`, `{"default":1,"GPT生图":1}`},
-			{`{"default":"Default","GPT生图":"Images"}`, `{"default":1}`},
+		for _, test := range []struct{ selectable, ratios bool }{
+			{false, true},
+			{true, false},
 		} {
-			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(test.groups))
-			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(test.ratios))
+			configurePlaygroundTokenGroups(t, test.selectable, test.ratios)
 			response := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
 			assert.False(t, response.Success)
 			assert.Empty(t, response.Data)
 		}
-		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","GPT生图":"Images"}`))
-		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"GPT生图":1}`))
+		configurePlaygroundTokenGroups(t, true, true)
 	})
 
 	t.Run("does not replace disabled expired exhausted or regrouped keys", func(t *testing.T) {
@@ -906,7 +921,7 @@ func verifyPlaygroundToken(t *testing.T) {
 		} {
 			user, jwt := newPlaygroundTokenUser(t, fmt.Sprintf("blocked-%d", index))
 			token := seedToken(t, model.DB, user.Id, "playgroud/GPT生图站", fmt.Sprintf("blocked-key-%d", index))
-			require.NoError(t, model.DB.Model(token).Update("group", "GPT生图").Error)
+			require.NoError(t, model.DB.Model(token).Update("group", model.PlaygroundTokenGroup).Error)
 			require.NoError(t, model.DB.Model(token).Updates(change).Error)
 			var before model.Token
 			require.NoError(t, model.DB.First(&before, token.Id).Error)
@@ -923,7 +938,7 @@ func verifyPlaygroundToken(t *testing.T) {
 	t.Run("reuses restricted keys without broadening limits and respects token caps", func(t *testing.T) {
 		user, jwt := newPlaygroundTokenUser(t, "limits-owner")
 		token := seedToken(t, model.DB, user.Id, "playgroud/GPT生图站", "restricted-playground-key")
-		require.NoError(t, model.DB.Model(token).Updates(map[string]any{"group": "GPT生图", "model_limits_enabled": true, "model_limits": "gpt-image-1", "allow_ips": "192.0.2.8", "unlimited_quota": false, "remain_quota": 10}).Error)
+		require.NoError(t, model.DB.Model(token).Updates(map[string]any{"group": model.PlaygroundTokenGroup, "model_limits_enabled": true, "model_limits": "gpt-image-1", "allow_ips": "192.0.2.8", "unlimited_quota": false, "remain_quota": 10}).Error)
 		var before model.Token
 		require.NoError(t, model.DB.First(&before, token.Id).Error)
 		previousLimit := operation_setting.GetMaxUserTokens()
