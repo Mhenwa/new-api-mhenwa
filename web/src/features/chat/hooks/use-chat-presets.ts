@@ -26,6 +26,7 @@ import {
   parseChatConfig,
   type RawChatConfig,
 } from '../lib/chat-links'
+import { withImagePlaygroundPreset } from '../lib/playground-embed'
 
 function getStoredStatusChats(): RawChatConfig {
   if (typeof window === 'undefined') return undefined
@@ -74,7 +75,8 @@ export function useChatPresets(): {
 
   const chatPresets = useMemo(() => {
     const raw = extractChats(status)
-    return parseChatConfig(raw)
+    if (!status && raw == null) return []
+    return withImagePlaygroundPreset(parseChatConfig(raw))
   }, [status])
 
   return {

@@ -4,12 +4,95 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/bytedance/gopkg/util/gopool"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
+
+const (
+	PlaygroundTokenName  = "playgroud/GPT生图站"
+	PlaygroundTokenGroup = "GPT生图"
+)
+
+var sqlitePlaygroundTokenLock sync.Mutex
+
+// GetOrCreatePlaygroundToken serializes dedicated-key creation on the owning
+// user row, including across gateway instances. Existing restrictions are never
+// rewritten, and an intentionally disabled or regrouped key blocks recreation.
+func GetOrCreatePlaygroundToken(userID int, expectedUserGroup string) (*Token, bool, error) {
+	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+		sqlitePlaygroundTokenLock.Lock()
+		defer sqlitePlaygroundTokenLock.Unlock()
+	}
+	var token Token
+	created := false
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			// Reserve SQLite's database writer before the first read, so another
+			// process cannot also observe that this user's key is absent.
+			if err := tx.Model(&User{}).Where("id = ?", userID).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+				return err
+			}
+		}
+		var user User
+		if err := lockForUpdate(tx).Select("id", "status", "group").First(&user, userID).Error; err != nil {
+			return err
+		}
+		if user.Status != common.UserStatusEnabled {
+			return common.NewMessage("User has been banned")
+		}
+		if user.Group != expectedUserGroup {
+			return common.NewMessage("Your user group changed. Please reload and try again.")
+		}
+		err := tx.Where("user_id = ? AND name = ?", userID, PlaygroundTokenName).Order("id").First(&token).Error
+		if err == nil {
+			if token.Group != PlaygroundTokenGroup {
+				return common.NewMessage("The image playground API key was customized. Update it in API keys to continue.")
+			}
+			if token.Status != common.TokenStatusEnabled || token.Key == "" ||
+				(token.ExpiredTime != -1 && token.ExpiredTime <= common.GetTimestamp()) ||
+				(!token.UnlimitedQuota && token.RemainQuota <= 0) {
+				return common.NewMessage("The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.")
+			}
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var count int64
+		if err := tx.Model(&Token{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+			return err
+		}
+		maxTokens := operation_setting.GetMaxUserTokens()
+		if count >= int64(maxTokens) {
+			return common.NewMessage("Maximum number of tokens reached ({{max}})", map[string]any{"max": maxTokens})
+		}
+		key, err := common.GenerateKey()
+		if err != nil {
+			return err
+		}
+		now := common.GetTimestamp()
+		token = Token{
+			UserId: userID, Name: PlaygroundTokenName, Group: PlaygroundTokenGroup,
+			Key: key, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now,
+			ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: true,
+		}
+		// Never let an insert error interpolate the usable credential into SQL logs.
+		if err := tx.Session(&gorm.Session{Logger: tx.Logger.LogMode(logger.Silent)}).Create(&token).Error; err != nil {
+			return err
+		}
+		created = true
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return &token, created, nil
+}
 
 type Token struct {
 	Id                 int            `json:"id"`

@@ -23,12 +23,14 @@ import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ImagePlayground } from '@/features/chat/components/image-playground'
 import { useActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
   chatLinkRequiresApiKey,
   resolveChatUrl,
 } from '@/features/chat/lib/chat-links'
+import { isImagePlaygroundUrl } from '@/features/chat/lib/playground-embed'
 
 export const Route = createFileRoute('/_authenticated/chat/$chatId')({
   loader: async ({ params }) => {
@@ -46,15 +48,18 @@ function ChatRouteComponent() {
   const preset = useMemo(() => {
     const index = Number(chatId)
     if (!Number.isInteger(index)) return undefined
-    return chatPresets[index]
+    return chatPresets.find((item) => item.id === String(index))
   }, [chatId, chatPresets])
 
   const isWebLink = preset?.type === 'web'
+  const isImagePlayground = Boolean(
+    isWebLink && preset && isImagePlaygroundUrl(preset.url)
+  )
 
   const requiresActiveKey = useMemo(() => {
-    if (!preset || !isWebLink) return false
+    if (!preset || !isWebLink || isImagePlayground) return false
     return chatLinkRequiresApiKey(preset.url ?? '')
-  }, [isWebLink, preset])
+  }, [isImagePlayground, isWebLink, preset])
 
   const {
     data: activeKey,
@@ -112,6 +117,16 @@ function ChatRouteComponent() {
     )
   }
 
+  if (isImagePlayground) {
+    return (
+      <ImagePlayground
+        url={preset.url}
+        serverAddress={serverAddress}
+        title={preset.name}
+      />
+    )
+  }
+
   if (requiresActiveKey && isPending) {
     return (
       <div className='flex h-full flex-col items-center justify-center gap-4'>
@@ -154,6 +169,8 @@ function ChatRouteComponent() {
   }
 
   return (
+    // Existing providers keep their previous capabilities; the image site has its own sandboxed integration.
+    // oxlint-disable-next-line react/iframe-missing-sandbox
     <iframe
       src={iframeSrc}
       key={iframeSrc}

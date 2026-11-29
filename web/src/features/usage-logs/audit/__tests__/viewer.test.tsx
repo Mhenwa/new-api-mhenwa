@@ -97,6 +97,12 @@ it.each([
   ],
   ['token.create', { id: 11, name: '1' }, 'Create API token “1”', ''],
   [
+    'token.playground',
+    { id: 11, name: '1' },
+    'Prepare image playground API token “1”',
+    '',
+  ],
+  [
     'token.update',
     {
       id: 11,

@@ -7933,6 +7933,18 @@
     "Simulated request client": "Имитация клиента запроса",
     "Default (no simulation)": "По умолчанию (без имитации)",
     "Select a valid simulated client": "Выберите допустимый клиент для имитации",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Профиль клиента задаёт формат сообщения проверки. Запрос помечается как автоматический и подчиняется правилам доступа провайдера."
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Профиль клиента задаёт формат сообщения проверки. Запрос помечается как автоматический и подчиняется правилам доступа провайдера.",
+    "Preparing image playground…": "Настройка генератора изображений…",
+    "Unable to open image playground": "Не удалось открыть генератор изображений",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "Генератор изображений не отвечает. Повторите попытку или попросите администратора обновить сайт.",
+    "Invalid image playground API address": "Недопустимый адрес API генератора изображений",
+    "Group {{group}} is unavailable or unauthorized": "Группа {{group}} недоступна или доступ к ней запрещён",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "Ключ API генератора изображений отключён, просрочен или исчерпал квоту. Обновите его в разделе «Ключи API».",
+    "The image playground API key was customized. Update it in API keys to continue.": "Ключ API генератора изображений был изменён. Обновите его в разделе «Ключи API».",
+    "Your user group changed. Please reload and try again.": "Ваша группа пользователей изменилась. Обновите страницу и повторите попытку.",
+    "Failed to prepare image playground API key": "Не удалось настроить ключ API генератора изображений",
+    "Image playground API token preparation": "Настройка токена API генератора изображений",
+    "Prepare image playground API token": "Настроить токен API генератора изображений",
+    "Prepare image playground API token “{{name}}”": "Настроить токен API генератора изображений «{{name}}»"
   }
 }
