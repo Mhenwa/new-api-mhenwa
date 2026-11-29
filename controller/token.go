@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -294,6 +295,40 @@ func GetTokenUsage(c *gin.Context) {
 		"message": "ok",
 		"data":    data,
 	})
+}
+
+// GetPlaygroundToken prepares only this browser user's dedicated image key.
+// No request-body fields can select an owner, group, credential, or token limits.
+func GetPlaygroundToken(c *gin.Context) {
+	c.Header("Cache-Control", "no-store, private")
+	identity, ok := requireBrowserSession(c)
+	if !ok {
+		return
+	}
+	userGroup, err := getTokenRequestUserGroup(c)
+	if err != nil {
+		common.ApiErrorT(c, "Failed to prepare image playground API key")
+		return
+	}
+	if !service.IsUserSelectableGroup(userGroup, model.PlaygroundTokenGroup) {
+		common.ApiErrorT(c, "Group {{group}} is unavailable or unauthorized", map[string]any{"group": model.PlaygroundTokenGroup})
+		return
+	}
+	token, created, err := model.GetOrCreatePlaygroundToken(identity.UserID, userGroup)
+	if err != nil {
+		var message *common.Message
+		if errors.As(err, &message) {
+			common.ApiError(c, message)
+		} else {
+			// Database errors may contain bound values; never expose a key through them.
+			common.ApiErrorT(c, "Failed to prepare image playground API key")
+		}
+		return
+	}
+	params := tokenAuditParams(c)
+	params["id"], params["name"], params["created"] = token.Id, token.Name, created
+	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	common.ApiSuccess(c, gin.H{"id": token.Id, "key": "sk-" + strings.TrimPrefix(token.Key, "sk-")})
 }
 
 func AddToken(c *gin.Context) {

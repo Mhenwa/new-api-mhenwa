@@ -211,6 +211,8 @@ func TokenOperationAudit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var action, content string
 		switch c.Request.Method + " " + c.FullPath() {
+		case "POST /api/token/playground":
+			action, content = "token.playground", "Image playground API token preparation"
 		case "POST /api/token/":
 			action, content = "token.create", "API token creation"
 		case "PUT /api/token/":

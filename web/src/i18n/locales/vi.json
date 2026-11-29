@@ -7933,6 +7933,18 @@
     "Simulated request client": "Mô phỏng ứng dụng gửi yêu cầu",
     "Default (no simulation)": "Mặc định (không mô phỏng)",
     "Select a valid simulated client": "Chọn ứng dụng mô phỏng hợp lệ",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Cấu hình máy khách thay đổi định dạng tin nhắn thăm dò. Yêu cầu thăm dò dùng danh tính tự động và tuân theo quy tắc truy cập của nhà cung cấp."
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Cấu hình máy khách thay đổi định dạng tin nhắn thăm dò. Yêu cầu thăm dò dùng danh tính tự động và tuân theo quy tắc truy cập của nhà cung cấp.",
+    "Preparing image playground…": "Đang cấu hình trang tạo ảnh…",
+    "Unable to open image playground": "Không thể mở trang tạo ảnh",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "Trang tạo ảnh không phản hồi. Vui lòng thử lại hoặc liên hệ quản trị viên để cập nhật trang.",
+    "Invalid image playground API address": "Địa chỉ API của trang tạo ảnh không hợp lệ",
+    "Group {{group}} is unavailable or unauthorized": "Nhóm {{group}} không khả dụng hoặc bạn không có quyền truy cập",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "Khóa API của trang tạo ảnh đã bị tắt, hết hạn hoặc hết hạn mức. Hãy cập nhật trong mục “Khóa API” để tiếp tục.",
+    "The image playground API key was customized. Update it in API keys to continue.": "Khóa API của trang tạo ảnh đã được tùy chỉnh. Hãy cập nhật trong mục “Khóa API” để tiếp tục.",
+    "Your user group changed. Please reload and try again.": "Nhóm người dùng của bạn đã thay đổi. Vui lòng tải lại trang và thử lại.",
+    "Failed to prepare image playground API key": "Không thể cấu hình khóa API của trang tạo ảnh",
+    "Image playground API token preparation": "Cấu hình token API của trang tạo ảnh",
+    "Prepare image playground API token": "Cấu hình token API của trang tạo ảnh",
+    "Prepare image playground API token “{{name}}”": "Cấu hình token API “{{name}}” của trang tạo ảnh"
   }
 }

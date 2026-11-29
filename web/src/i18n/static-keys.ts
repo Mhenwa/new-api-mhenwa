@@ -935,4 +935,15 @@ export const STATIC_I18N_KEYS = [
   'Channel priorities changed. Refresh and try again.',
   'Invalid channel priority move',
   'Channel priority is outside the sortable range',
+  // Image playground credential preparation and audit operations.
+  'The image playground did not respond. Please retry or contact the administrator to update the image site.',
+  'Invalid image playground API address',
+  'Group {{group}} is unavailable or unauthorized',
+  'The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.',
+  'The image playground API key was customized. Update it in API keys to continue.',
+  'Your user group changed. Please reload and try again.',
+  'Failed to prepare image playground API key',
+  'Image playground API token preparation',
+  'Prepare image playground API token',
+  'Prepare image playground API token “{{name}}”',
 ] as const

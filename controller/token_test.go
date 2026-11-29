@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,10 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -705,6 +710,256 @@ func TestGetTokenUsageFollowsTheUserQuotaSwitchAndIPWhitelist(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPlaygroundTokenDatabaseMatrix(t *testing.T) {
+	for _, database := range []struct {
+		name, env string
+		typ       common.DatabaseType
+	}{
+		{"sqlite", "", common.DatabaseTypeSQLite},
+		{"mysql", "PLAYGROUND_MYSQL_DSN", common.DatabaseTypeMySQL},
+		{"postgres", "PLAYGROUND_POSTGRES_DSN", common.DatabaseTypePostgreSQL},
+	} {
+		t.Run(database.name, func(t *testing.T) {
+			dsn := os.Getenv(database.env)
+			if database.env != "" && dsn == "" {
+				t.Skip(database.env + " is not configured")
+			}
+			previousDB, previousLogDB := model.DB, model.LOG_DB
+			previousMain, previousLog := common.MainDatabaseType(), common.LogDatabaseType()
+			previousRedis, previousMaster, previousSecret := common.RedisEnabled, common.IsMasterNode, common.SessionSecret
+			previousGroups, previousRatios := setting.UserUsableGroups2JSONString(), ratio_setting.GroupRatio2JSONString()
+			previousLimit := operation_setting.GetMaxUserTokens()
+			t.Cleanup(func() {
+				model.DB, model.LOG_DB = previousDB, previousLogDB
+				common.SetDatabaseTypes(previousMain, previousLog)
+				common.RedisEnabled, common.IsMasterNode, common.SessionSecret = previousRedis, previousMaster, previousSecret
+				require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousGroups))
+				require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousRatios))
+				operation_setting.GetTokenSetting().MaxUserTokens = previousLimit
+			})
+			gin.SetMode(gin.TestMode)
+			common.RedisEnabled, common.IsMasterNode = false, true
+			common.SessionSecret = "playground-token-test-secret"
+			t.Setenv("LOG_SQL_DSN", "")
+			db, _ := newAuditTestDatabase(t, database.name, dsn)
+			model.DB = db
+			common.SetDatabaseTypes(database.typ, database.typ)
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Token{}))
+			require.NoError(t, model.InitLogDB())
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","GPT生图":"Images"}`))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"GPT生图":1}`))
+			versionSQL := "SELECT version()"
+			if database.name == "sqlite" {
+				versionSQL = "SELECT sqlite_version()"
+			}
+			var version string
+			require.NoError(t, db.Raw(versionSQL).Scan(&version).Error)
+			t.Logf("database version: %s", version)
+			verifyPlaygroundToken(t)
+		})
+	}
+}
+
+func newPlaygroundTokenUser(t *testing.T, name string) (*model.User, string) {
+	t.Helper()
+	user := &model.User{Username: name, Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: name}
+	require.NoError(t, model.DB.Create(user).Error)
+	session := &model.UserSession{SID: "playground-" + name, UserID: user.Id, Version: 1, UserAuthVersion: 1, Status: model.UserSessionStatusActive, RefreshHash: "placeholder", LoginMethod: "password", LastActiveAt: time.Now().Unix(), ExpiresAt: time.Now().Add(time.Hour).Unix()}
+	require.NoError(t, model.CreateUserSession(session))
+	jwt, _, err := service.IssueAccessToken(service.AuthIdentity{UserID: user.Id, SessionID: session.SID, UserAuthVersion: 1, SessionVersion: 1})
+	require.NoError(t, err)
+	return user, jwt
+}
+
+func playgroundTokenRequest(router http.Handler, jwt, origin, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(http.MethodPost, "https://panel.example.com/api/token/playground", strings.NewReader(body))
+	request.Header.Set("Authorization", "Bearer "+jwt)
+	request.Header.Set("Content-Type", "application/json")
+	if origin != "" {
+		request.Header.Set("Origin", origin)
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	return response
+}
+
+func verifyPlaygroundToken(t *testing.T) {
+	t.Helper()
+	router := gin.New()
+	router.Use(middleware.RequestId())
+	tokenRoutes := router.Group("/api/token", middleware.UserAuth(), middleware.TokenOperationAudit())
+	tokenRoutes.POST("/playground", middleware.DisableCache(), middleware.SameOriginBrowserRequest(), GetPlaygroundToken)
+	const sameOrigin = "https://panel.example.com"
+
+	t.Run("creates once and isolates owners while ignoring supplied credentials", func(t *testing.T) {
+		user, jwt := newPlaygroundTokenUser(t, "image-owner")
+		other, otherJWT := newPlaygroundTokenUser(t, "image-other")
+		response := playgroundTokenRequest(router, jwt, sameOrigin, fmt.Sprintf(`{"user_id":%d,"group":"default","name":"hijack","key":"unsafe"}`, other.Id))
+		require.Equal(t, http.StatusOK, response.Code)
+		first := decodeAPIResponse(t, response)
+		require.True(t, first.Success, first.Message)
+		var result struct {
+			ID  int    `json:"id"`
+			Key string `json:"key"`
+		}
+		require.NoError(t, common.Unmarshal(first.Data, &result))
+		assert.True(t, strings.HasPrefix(result.Key, "sk-"))
+		var token model.Token
+		require.NoError(t, model.DB.First(&token, result.ID).Error)
+		assert.Equal(t, user.Id, token.UserId)
+		assert.Equal(t, "playgroud/GPT生图站", token.Name)
+		assert.Equal(t, "GPT生图", token.Group)
+		assert.True(t, token.UnlimitedQuota)
+		assert.EqualValues(t, -1, token.ExpiredTime)
+		assert.Equal(t, "sk-"+token.Key, result.Key)
+		assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+		second := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
+		require.True(t, second.Success, second.Message)
+		assert.JSONEq(t, string(first.Data), string(second.Data))
+		otherResponse := decodeAPIResponse(t, playgroundTokenRequest(router, otherJWT, sameOrigin, "{}"))
+		require.True(t, otherResponse.Success, otherResponse.Message)
+		assert.NotEqual(t, string(first.Data), string(otherResponse.Data))
+		var count int64
+		require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&count).Error)
+		assert.EqualValues(t, 1, count)
+		var audit []model.AuditLog
+		require.NoError(t, model.LOG_DB.Where("user_id = ? AND action = ?", user.Id, "token.playground").Find(&audit).Error)
+		require.Len(t, audit, 2)
+		encoded, err := common.Marshal(audit)
+		require.NoError(t, err)
+		assert.NotContains(t, string(encoded), token.Key)
+		assert.NotContains(t, string(encoded), "unsafe")
+		assert.True(t, audit[0].Success)
+	})
+
+	t.Run("rejects anonymous and cross origin requests without creating a key", func(t *testing.T) {
+		user, jwt := newPlaygroundTokenUser(t, "origin-owner")
+		pat := "playground-pat-test-only"
+		require.NoError(t, model.DB.Model(user).Update("access_token", pat).Error)
+		for _, test := range []struct{ jwt, origin string }{
+			{"", sameOrigin}, {pat, sameOrigin}, {jwt, ""}, {jwt, "null"}, {jwt, "https://draw.example.com"},
+			{jwt, "https://panel.example.com.evil.test"}, {jwt, "http://panel.example.com"},
+		} {
+			response := playgroundTokenRequest(router, test.jwt, test.origin, "{}")
+			assert.False(t, decodeAPIResponse(t, response).Success)
+		}
+		var count int64
+		require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&count).Error)
+		assert.Zero(t, count)
+	})
+
+	t.Run("trusted reverse proxy supports HTTPS aliases without trusting client headers", func(t *testing.T) {
+		_, jwt := newPlaygroundTokenUser(t, "proxy-owner")
+		previousSecure, previousAddress := common.SessionCookieSecure, system_setting.ServerAddress
+		common.SessionCookieSecure, system_setting.ServerAddress = false, "https://primary.example.com"
+		t.Cleanup(func() {
+			common.SessionCookieSecure, system_setting.ServerAddress = previousSecure, previousAddress
+		})
+		for _, test := range []struct {
+			proxies, peer, origin, proto string
+			success                      bool
+		}{
+			{"127.0.0.1", "127.0.0.1:12345", sameOrigin, "https", true},
+			{"127.0.0.0/8", "127.0.0.1:12345", sameOrigin, "https", true},
+			{"none", "127.0.0.1:12345", sameOrigin, "https", false},
+			{"127.0.0.1", "198.51.100.2:12345", sameOrigin, "https", false},
+			{"127.0.0.1", "127.0.0.1:12345", "https://primary.example.com", "https", false},
+			{"127.0.0.1", "127.0.0.1:12345", "http://panel.example.com", "https", false},
+			{"127.0.0.1", "127.0.0.1:12345", sameOrigin, "https,http", false},
+		} {
+			t.Setenv("TRUSTED_PROXIES", test.proxies)
+			request := httptest.NewRequest(http.MethodPost, "http://panel.example.com/api/token/playground", nil)
+			request.RemoteAddr = test.peer
+			request.Header.Set("Authorization", "Bearer "+jwt)
+			request.Header.Set("Origin", test.origin)
+			request.Header.Set("Sec-Fetch-Site", "same-origin")
+			request.Header.Set("X-Forwarded-Proto", test.proto)
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			assert.Equal(t, test.success, decodeAPIResponse(t, response).Success, "%+v", test)
+		}
+	})
+
+	t.Run("denies unavailable group before creating or revealing credentials", func(t *testing.T) {
+		_, jwt := newPlaygroundTokenUser(t, "group-owner")
+		for _, test := range []struct{ groups, ratios string }{
+			{`{"default":"Default"}`, `{"default":1,"GPT生图":1}`},
+			{`{"default":"Default","GPT生图":"Images"}`, `{"default":1}`},
+		} {
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(test.groups))
+			require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(test.ratios))
+			response := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
+			assert.False(t, response.Success)
+			assert.Empty(t, response.Data)
+		}
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","GPT生图":"Images"}`))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"GPT生图":1}`))
+	})
+
+	t.Run("does not replace disabled expired exhausted or regrouped keys", func(t *testing.T) {
+		for index, change := range []map[string]any{
+			{"status": common.TokenStatusDisabled}, {"expired_time": int64(1)},
+			{"status": common.TokenStatusExpired}, {"status": common.TokenStatusExhausted},
+			{"unlimited_quota": false, "remain_quota": 0}, {"group": "default"},
+		} {
+			user, jwt := newPlaygroundTokenUser(t, fmt.Sprintf("blocked-%d", index))
+			token := seedToken(t, model.DB, user.Id, "playgroud/GPT生图站", fmt.Sprintf("blocked-key-%d", index))
+			require.NoError(t, model.DB.Model(token).Update("group", "GPT生图").Error)
+			require.NoError(t, model.DB.Model(token).Updates(change).Error)
+			var before model.Token
+			require.NoError(t, model.DB.First(&before, token.Id).Error)
+			response := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
+			assert.False(t, response.Success)
+			assert.Empty(t, response.Data)
+			var after []model.Token
+			require.NoError(t, model.DB.Where("user_id = ?", user.Id).Find(&after).Error)
+			require.Len(t, after, 1)
+			assert.Equal(t, before, after[0])
+		}
+	})
+
+	t.Run("reuses restricted keys without broadening limits and respects token caps", func(t *testing.T) {
+		user, jwt := newPlaygroundTokenUser(t, "limits-owner")
+		token := seedToken(t, model.DB, user.Id, "playgroud/GPT生图站", "restricted-playground-key")
+		require.NoError(t, model.DB.Model(token).Updates(map[string]any{"group": "GPT生图", "model_limits_enabled": true, "model_limits": "gpt-image-1", "allow_ips": "192.0.2.8", "unlimited_quota": false, "remain_quota": 10}).Error)
+		var before model.Token
+		require.NoError(t, model.DB.First(&before, token.Id).Error)
+		previousLimit := operation_setting.GetMaxUserTokens()
+		operation_setting.GetTokenSetting().MaxUserTokens = 1
+		t.Cleanup(func() { operation_setting.GetTokenSetting().MaxUserTokens = previousLimit })
+		response := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
+		require.True(t, response.Success, response.Message)
+		var after model.Token
+		require.NoError(t, model.DB.First(&after, token.Id).Error)
+		assert.Equal(t, before, after)
+		full, fullJWT := newPlaygroundTokenUser(t, "full-owner")
+		seedToken(t, model.DB, full.Id, "existing", "full-owner-key")
+		response = decodeAPIResponse(t, playgroundTokenRequest(router, fullJWT, sameOrigin, "{}"))
+		assert.False(t, response.Success)
+		assert.Contains(t, response.Message, "Maximum number of tokens")
+	})
+
+	t.Run("concurrent opens return one credential", func(t *testing.T) {
+		user, jwt := newPlaygroundTokenUser(t, "race-owner")
+		responses := make([]*httptest.ResponseRecorder, 4)
+		var workers sync.WaitGroup
+		for i := range responses {
+			workers.Go(func() { responses[i] = playgroundTokenRequest(router, jwt, sameOrigin, "{}") })
+		}
+		workers.Wait()
+		first := decodeAPIResponse(t, responses[0])
+		require.True(t, first.Success, first.Message)
+		for _, recorder := range responses[1:] {
+			response := decodeAPIResponse(t, recorder)
+			require.True(t, response.Success, response.Message)
+			assert.JSONEq(t, string(first.Data), string(response.Data))
+		}
+		var count int64
+		require.NoError(t, model.DB.Model(&model.Token{}).Where("user_id = ?", user.Id).Count(&count).Error)
+		assert.EqualValues(t, 1, count)
+	})
 }
 
 func TestAPITokenAuditDatabaseMatrix(t *testing.T) {

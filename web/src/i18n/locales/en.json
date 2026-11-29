@@ -7934,6 +7934,18 @@
     "Simulated request client": "Simulated request client",
     "Default (no simulation)": "Default (no simulation)",
     "Select a valid simulated client": "Select a valid simulated client",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply."
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.",
+    "Preparing image playground…": "Preparing image playground…",
+    "Unable to open image playground": "Unable to open image playground",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "The image playground did not respond. Please retry or contact the administrator to update the image site.",
+    "Invalid image playground API address": "Invalid image playground API address",
+    "Group {{group}} is unavailable or unauthorized": "Group {{group}} is unavailable or unauthorized",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.",
+    "The image playground API key was customized. Update it in API keys to continue.": "The image playground API key was customized. Update it in API keys to continue.",
+    "Your user group changed. Please reload and try again.": "Your user group changed. Please reload and try again.",
+    "Failed to prepare image playground API key": "Failed to prepare image playground API key",
+    "Image playground API token preparation": "Image playground API token preparation",
+    "Prepare image playground API token": "Prepare image playground API token",
+    "Prepare image playground API token “{{name}}”": "Prepare image playground API token “{{name}}”"
   }
 }

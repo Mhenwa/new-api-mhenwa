@@ -7933,6 +7933,18 @@
     "Simulated request client": "模擬請求用戶端",
     "Default (no simulation)": "預設（不模擬）",
     "Select a valid simulated client": "請選擇有效的模擬用戶端",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "用戶端預設會調整探測訊息格式。探測使用自動化身分，並遵循上游存取規則。"
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "用戶端預設會調整探測訊息格式。探測使用自動化身分，並遵循上游存取規則。",
+    "Preparing image playground…": "正在設定生圖站…",
+    "Unable to open image playground": "無法開啟生圖站",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "生圖站未回應，請重試或聯絡管理員更新生圖站。",
+    "Invalid image playground API address": "生圖站 API 位址無效",
+    "Group {{group}} is unavailable or unauthorized": "群組 {{group}} 無法使用或無權存取",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "生圖站專用 API 金鑰已停用、過期或額度用盡，請前往「API 金鑰」更新後繼續使用。",
+    "The image playground API key was customized. Update it in API keys to continue.": "生圖站專用 API 金鑰已被自訂修改，請前往「API 金鑰」更新後繼續使用。",
+    "Your user group changed. Please reload and try again.": "你的使用者群組已變更，請重新整理後再試。",
+    "Failed to prepare image playground API key": "設定生圖站專用 API 金鑰失敗",
+    "Image playground API token preparation": "設定生圖站專用 API 權杖",
+    "Prepare image playground API token": "設定生圖站專用 API 權杖",
+    "Prepare image playground API token “{{name}}”": "設定生圖站專用 API 權杖「{{name}}」"
   }
 }

@@ -7933,6 +7933,18 @@
     "Simulated request client": "Client de requête simulé",
     "Default (no simulation)": "Par défaut (sans simulation)",
     "Select a valid simulated client": "Sélectionnez un client simulé valide",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Le profil client modifie le format du message de sonde. La sonde se présente comme automatisée et les règles d’accès du fournisseur s’appliquent."
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "Le profil client modifie le format du message de sonde. La sonde se présente comme automatisée et les règles d’accès du fournisseur s’appliquent.",
+    "Preparing image playground…": "Configuration du site d’images…",
+    "Unable to open image playground": "Impossible d’ouvrir le site d’images",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "Le site d’images ne répond pas. Réessayez ou demandez à l’administrateur de le mettre à jour.",
+    "Invalid image playground API address": "Adresse API du site d’images invalide",
+    "Group {{group}} is unavailable or unauthorized": "Le groupe {{group}} est indisponible ou non autorisé",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "La clé API du site d’images est désactivée, expirée ou épuisée. Mettez-la à jour dans « Clés API » pour continuer.",
+    "The image playground API key was customized. Update it in API keys to continue.": "La clé API du site d’images a été personnalisée. Mettez-la à jour dans « Clés API » pour continuer.",
+    "Your user group changed. Please reload and try again.": "Votre groupe d’utilisateurs a changé. Rechargez la page et réessayez.",
+    "Failed to prepare image playground API key": "Échec de la configuration de la clé API du site d’images",
+    "Image playground API token preparation": "Configuration du jeton API du site d’images",
+    "Prepare image playground API token": "Configurer le jeton API du site d’images",
+    "Prepare image playground API token “{{name}}”": "Configurer le jeton API du site d’images « {{name}} »"
   }
 }

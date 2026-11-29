@@ -7933,6 +7933,18 @@
     "Simulated request client": "リクエストクライアントの模擬",
     "Default (no simulation)": "既定（模擬なし）",
     "Select a valid simulated client": "有効な模擬クライアントを選択してください",
-    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "クライアントのプリセットはプローブのメッセージ形式を変更します。プローブは自動リクエストとして送信され、上流のアクセス規則が適用されます。"
+    "Client presets change the probe message format. Probes identify as automated and upstream access rules still apply.": "クライアントのプリセットはプローブのメッセージ形式を変更します。プローブは自動リクエストとして送信され、上流のアクセス規則が適用されます。",
+    "Preparing image playground…": "画像生成サイトを設定中…",
+    "Unable to open image playground": "画像生成サイトを開けません",
+    "The image playground did not respond. Please retry or contact the administrator to update the image site.": "画像生成サイトが応答しません。再試行するか、管理者にサイトの更新を依頼してください。",
+    "Invalid image playground API address": "画像生成サイトの API アドレスが無効です",
+    "Group {{group}} is unavailable or unauthorized": "グループ {{group}} は利用できないか、アクセス権がありません",
+    "The image playground API key is disabled, expired, or exhausted. Update it in API keys to continue.": "画像生成サイト専用の API キーが無効、期限切れ、または残高不足です。「API キー」で更新してください。",
+    "The image playground API key was customized. Update it in API keys to continue.": "画像生成サイト専用の API キーが変更されています。「API キー」で更新してください。",
+    "Your user group changed. Please reload and try again.": "ユーザーグループが変更されました。ページを再読み込みして再試行してください。",
+    "Failed to prepare image playground API key": "画像生成サイト専用の API キーを設定できませんでした",
+    "Image playground API token preparation": "画像生成サイト専用 API トークンの設定",
+    "Prepare image playground API token": "画像生成サイト専用 API トークンを設定",
+    "Prepare image playground API token “{{name}}”": "画像生成サイト専用 API トークン「{{name}}」を設定"
   }
 }

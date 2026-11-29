@@ -39,6 +39,10 @@ const TOKEN_AUDIT_OPERATIONS: Record<
   string,
   { labelKey: string; namedKey?: string }
 > = {
+  'token.playground': {
+    labelKey: 'Prepare image playground API token',
+    namedKey: 'Prepare image playground API token “{{name}}”',
+  },
   'token.create': {
     labelKey: 'Create API token',
     namedKey: 'Create API token “{{name}}”',

@@ -115,6 +115,7 @@ it('uses the returned authentication method for personal access records', async 
 
 it.each([
   ['token.create', '创建 API 令牌「1」（ID: 11）'],
+  ['token.playground', '配置生图站专用 API 令牌“1”（ID: 11）'],
   ['token.update', '更新 API 令牌「1」（ID: 11）'],
   ['token.status_update', '更新 API 令牌「1」（ID: 11）'],
   ['token.delete', '删除 API 令牌「1」（ID: 11）'],
