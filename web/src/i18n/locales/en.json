@@ -7946,6 +7946,11 @@
     "Failed to prepare image playground API key": "Failed to prepare image playground API key",
     "Image playground API token preparation": "Image playground API token preparation",
     "Prepare image playground API token": "Prepare image playground API token",
-    "Prepare image playground API token “{{name}}”": "Prepare image playground API token “{{name}}”"
+    "Prepare image playground API token “{{name}}”": "Prepare image playground API token “{{name}}”",
+    "GPT Image Playground": "GPT Image Playground",
+    "Mark as read": "Mark as read",
+    "Unread": "Unread",
+    "Read": "Read",
+    "View announcement": "View announcement"
   }
 }

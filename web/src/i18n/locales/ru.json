@@ -7945,6 +7945,11 @@
     "Failed to prepare image playground API key": "Не удалось настроить ключ API генератора изображений",
     "Image playground API token preparation": "Настройка токена API генератора изображений",
     "Prepare image playground API token": "Настроить токен API генератора изображений",
-    "Prepare image playground API token “{{name}}”": "Настроить токен API генератора изображений «{{name}}»"
+    "Prepare image playground API token “{{name}}”": "Настроить токен API генератора изображений «{{name}}»",
+    "GPT Image Playground": "Генерация изображений GPT",
+    "Mark as read": "Отметить как прочитанное",
+    "Unread": "Не прочитано",
+    "Read": "Прочитано",
+    "View announcement": "Открыть объявление"
   }
 }

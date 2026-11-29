@@ -20,14 +20,18 @@ import { Megaphone } from 'lucide-react'
 import { memo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { Badge } from '@/components/ui/badge'
 import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import type { AnnouncementItem } from '@/features/dashboard/types'
 import { getAnnouncementColorClass } from '@/lib/colors'
+import { getAnnouncementKey, notificationScope } from '@/lib/notifications'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+import { useNotificationStore } from '@/stores/notification-store'
 
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
@@ -51,6 +55,13 @@ export function AnnouncementsPanel() {
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const scope = notificationScope(userId)
+  const readKeys = useNotificationStore((state) => state.readKeysByUser[scope])
+  const markRead = useNotificationStore((state) => state.markRead)
+  const selectedKey = selectedAnnouncement
+    ? getAnnouncementKey(selectedAnnouncement)
+    : ''
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
     setSelectedAnnouncement(item)
@@ -77,7 +88,7 @@ export function AnnouncementsPanel() {
       <ScrollArea className='h-72'>
         <div>
           {list.map((item: AnnouncementItem, idx: number) => {
-            const key = item.id ?? `announcement-${idx}`
+            const key = getAnnouncementKey(item)
             return (
               <button
                 key={key}
@@ -94,6 +105,11 @@ export function AnnouncementsPanel() {
                     <p className='line-clamp-1 text-sm font-medium'>
                       {getPreviewText(item.content)}
                     </p>
+                    {!readKeys?.includes(key) && (
+                      <Badge className='self-start' variant='secondary'>
+                        {t('Unread')}
+                      </Badge>
+                    )}
                     <div className='flex items-center justify-between'>
                       {item.publishDate && (
                         <time className='text-muted-foreground/60 text-xs'>
@@ -116,6 +132,11 @@ export function AnnouncementsPanel() {
         open={isDialogOpen}
         onOpenChange={setIsDialogOpen}
         announcement={selectedAnnouncement}
+        read={!!readKeys?.includes(selectedKey)}
+        onMarkRead={() => {
+          if (selectedKey) markRead(scope, selectedKey)
+          setIsDialogOpen(false)
+        }}
       />
     </PanelWrapper>
   )

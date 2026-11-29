@@ -7945,6 +7945,11 @@
     "Failed to prepare image playground API key": "Không thể cấu hình khóa API của trang tạo ảnh",
     "Image playground API token preparation": "Cấu hình token API của trang tạo ảnh",
     "Prepare image playground API token": "Cấu hình token API của trang tạo ảnh",
-    "Prepare image playground API token “{{name}}”": "Cấu hình token API “{{name}}” của trang tạo ảnh"
+    "Prepare image playground API token “{{name}}”": "Cấu hình token API “{{name}}” của trang tạo ảnh",
+    "GPT Image Playground": "Tạo ảnh GPT",
+    "Mark as read": "Đánh dấu đã đọc",
+    "Unread": "Chưa đọc",
+    "Read": "Đã đọc",
+    "View announcement": "Xem thông báo"
   }
 }

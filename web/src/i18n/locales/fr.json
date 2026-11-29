@@ -7945,6 +7945,11 @@
     "Failed to prepare image playground API key": "Échec de la configuration de la clé API du site d’images",
     "Image playground API token preparation": "Configuration du jeton API du site d’images",
     "Prepare image playground API token": "Configurer le jeton API du site d’images",
-    "Prepare image playground API token “{{name}}”": "Configurer le jeton API du site d’images « {{name}} »"
+    "Prepare image playground API token “{{name}}”": "Configurer le jeton API du site d’images « {{name}} »",
+    "GPT Image Playground": "Atelier d’images GPT",
+    "Mark as read": "Marquer comme lu",
+    "Unread": "Non lu",
+    "Read": "Lu",
+    "View announcement": "Voir l’annonce"
   }
 }

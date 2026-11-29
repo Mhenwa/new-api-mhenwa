@@ -48,6 +48,7 @@ import {
   resolveChatUrl,
   type ChatPreset,
 } from '@/features/chat/lib/chat-links'
+import { isImagePlaygroundUrl } from '@/features/chat/lib/playground-embed'
 import { handleServerError } from '@/lib/handle-server-error'
 
 import { normalizeHref } from '../lib/url-utils'
@@ -167,7 +168,12 @@ export function ChatPresetsItem({ item }: { item: NavChatPresets }) {
   const loadingPresetIdRef = useRef<string | null>(null)
 
   const visiblePresets = useMemo(
-    () => chatPresets.filter((preset) => preset.type !== 'fluent'),
+    () =>
+      chatPresets.filter(
+        (preset) =>
+          preset.type !== 'fluent' &&
+          !(preset.type === 'web' && isImagePlaygroundUrl(preset.url))
+      ),
     [chatPresets]
   )
 

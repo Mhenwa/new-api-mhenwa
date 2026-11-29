@@ -141,6 +141,58 @@ describe('security sidebar visibility', () => {
   })
 })
 
+describe('image playground primary navigation', () => {
+  it('places the dedicated image link between Playground and Chat and selects its own route', () => {
+    const { result } = sidebarFor()
+    const items =
+      result.current.find((group) => group.id === 'chat')?.items ?? []
+
+    expect(items.map((item) => item.title)).toEqual([
+      'Playground',
+      'GPT Image Playground',
+      'Chat',
+    ])
+    expect(items[1]).toMatchObject({ url: '/image-playground' })
+    expect(checkIsActive('/image-playground', items[1])).toBe(true)
+  })
+
+  it.each([
+    [{ chat: { enabled: true, chat: false } }, undefined],
+    [{ chat: { enabled: false } }, { chat: { chat: true } }],
+    [undefined, { chat: { enabled: true, chat: false } }],
+    [undefined, { chat: { enabled: false } }],
+  ])(
+    'inherits the existing administrator and user Chat visibility gate (%j, %j)',
+    (admin, user) => {
+      const { result } = sidebarFor(admin, user)
+
+      expect(
+        result.current.flatMap((group) => group.items).map((item) => item.title)
+      ).not.toContain('GPT Image Playground')
+    }
+  )
+
+  it('keeps the image link when only the separate Playground entry is disabled', () => {
+    const { result } = sidebarFor({
+      chat: { enabled: true, playground: false },
+    })
+
+    expect(
+      result.current
+        .find((group) => group.id === 'chat')
+        ?.items.map((item) => item.title)
+    ).toEqual(['GPT Image Playground', 'Chat'])
+  })
+
+  it('ignores a stale personal Chat restriction when the user cannot edit sidebar settings', () => {
+    const { result } = sidebarFor(undefined, { chat: { chat: false } }, false)
+
+    expect(
+      result.current.flatMap((group) => group.items).map((item) => item.title)
+    ).toContain('GPT Image Playground')
+  })
+})
+
 describe('audit log sidebar entry', () => {
   it('admin settings default Audit Logs to visible and preserve its independent toggle when saved', () => {
     const config = parseSidebarModulesAdmin(

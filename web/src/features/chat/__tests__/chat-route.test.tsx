@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Navigate } from '@tanstack/react-router'
 import { render, screen } from '@testing-library/react'
 import type { ComponentType } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,6 +43,7 @@ vi.mock('@tanstack/react-router', () => ({
   }),
   redirect: vi.fn(),
   Link: () => null,
+  Navigate: vi.fn(() => null),
 }))
 vi.mock('@/features/chat/hooks/use-chat-presets', () => ({
   useChatPresets: () => ({
@@ -85,7 +86,7 @@ describe('chat route integration selection', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
-  it('routes the image site through the dedicated handshake instead of using the first existing key', () => {
+  it('redirects old image chat links to the persistent page without mounting another iframe', () => {
     fixtures.presets = [
       {
         id: '0',
@@ -95,15 +96,12 @@ describe('chat route integration selection', () => {
       },
     ]
     const Component = Route.options.component as ComponentType
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <Component />
-      </QueryClientProvider>
+    render(<Component />)
+    expect(Navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ to: '/image-playground', replace: true }),
+      undefined
     )
-    const frame = screen.getByTitle('GPT生图站') as HTMLIFrameElement
-    expect(frame.src).toContain('newapi_embed=1')
-    expect(frame.src).not.toContain('sk-legacy-test-only')
-    expect(frame).not.toBeVisible()
+    expect(screen.queryByTitle('GPT生图站')).not.toBeInTheDocument()
     expect(api.post).not.toHaveBeenCalled()
   })
 })

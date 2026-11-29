@@ -7945,6 +7945,11 @@
     "Failed to prepare image playground API key": "画像生成サイト専用の API キーを設定できませんでした",
     "Image playground API token preparation": "画像生成サイト専用 API トークンの設定",
     "Prepare image playground API token": "画像生成サイト専用 API トークンを設定",
-    "Prepare image playground API token “{{name}}”": "画像生成サイト専用 API トークン「{{name}}」を設定"
+    "Prepare image playground API token “{{name}}”": "画像生成サイト専用 API トークン「{{name}}」を設定",
+    "GPT Image Playground": "GPT画像生成",
+    "Mark as read": "既読にする",
+    "Unread": "未読",
+    "Read": "既読",
+    "View announcement": "お知らせを見る"
   }
 }

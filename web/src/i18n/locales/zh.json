@@ -7946,6 +7946,11 @@
     "Failed to prepare image playground API key": "配置生图站专用 API 密钥失败",
     "Image playground API token preparation": "配置生图站专用 API 令牌",
     "Prepare image playground API token": "配置生图站专用 API 令牌",
-    "Prepare image playground API token “{{name}}”": "配置生图站专用 API 令牌“{{name}}”"
+    "Prepare image playground API token “{{name}}”": "配置生图站专用 API 令牌“{{name}}”",
+    "GPT Image Playground": "GPT生图站",
+    "Mark as read": "标记已读",
+    "Unread": "未读",
+    "Read": "已读",
+    "View announcement": "查看公告"
   }
 }
