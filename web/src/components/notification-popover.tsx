@@ -41,6 +41,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getAnnouncementColorClass } from '@/lib/colors'
+import { getAnnouncementKey } from '@/lib/notifications'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
 
@@ -49,7 +50,7 @@ interface AnnouncementItem {
   type?: string
   content?: string
   extra?: string
-  publishDate?: string | Date
+  publishDate?: string
 }
 
 interface NotificationPopoverProps {
@@ -62,6 +63,10 @@ interface NotificationPopoverProps {
   announcements: AnnouncementItem[]
   loading: boolean
   className?: string
+  noticeRead?: boolean
+  readKeys?: string[]
+  onViewNotice?: () => void
+  onViewAnnouncement?: (key: string) => void
 }
 
 /**
@@ -182,10 +187,14 @@ function NoticeContent({
   notice,
   loading,
   t,
+  read,
+  onView,
 }: {
   notice: string
   loading: boolean
   t: TFunction
+  read?: boolean
+  onView?: () => void
 }) {
   if (loading) {
     return (
@@ -204,9 +213,21 @@ function NoticeContent({
   }
 
   return (
-    <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
-      <RichContent breaks content={notice} />
-    </ScrollArea>
+    <div className='space-y-3'>
+      {read !== undefined && (
+        <Badge variant={read ? 'secondary' : 'default'}>
+          {read ? t('Read') : t('Unread')}
+        </Badge>
+      )}
+      <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
+        <RichContent breaks content={notice} />
+      </ScrollArea>
+      {onView && (
+        <Button variant='outline' size='sm' onClick={onView}>
+          {t('View announcement')}
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -217,10 +238,14 @@ function AnnouncementsContent({
   announcements,
   loading,
   t,
+  readKeys,
+  onView,
 }: {
   announcements: AnnouncementItem[]
   loading: boolean
   t: TFunction
+  readKeys?: string[]
+  onView?: (key: string) => void
 }) {
   if (loading) {
     return (
@@ -243,6 +268,8 @@ function AnnouncementsContent({
       <div className='flex flex-col'>
         {announcements.map((item, idx) => {
           const announcementKey = getAnnouncementRenderKey(item)
+          const readKey = getAnnouncementKey(item)
+          const read = readKeys?.includes(readKey)
           const publishDate = item.publishDate
             ? new Date(item.publishDate)
             : null
@@ -259,6 +286,14 @@ function AnnouncementsContent({
                 <div className='flex items-start gap-3'>
                   <AnnouncementDot type={item.type} />
                   <div className='flex min-w-0 flex-1 flex-col gap-2'>
+                    {read !== undefined && (
+                      <Badge
+                        className='self-start'
+                        variant={read ? 'secondary' : 'default'}
+                      >
+                        {read ? t('Read') : t('Unread')}
+                      </Badge>
+                    )}
                     <div className='text-sm'>
                       <RichContent breaks content={item.content || ''} />
                     </div>
@@ -275,6 +310,16 @@ function AnnouncementsContent({
                         {absoluteTime}
                       </div>
                     ) : null}
+                    {onView && (
+                      <Button
+                        className='self-start'
+                        variant='outline'
+                        size='sm'
+                        onClick={() => onView(readKey)}
+                      >
+                        {t('View announcement')}
+                      </Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -300,6 +345,10 @@ export function NotificationPopover({
   announcements,
   loading,
   className,
+  noticeRead,
+  readKeys,
+  onViewNotice,
+  onViewAnnouncement,
 }: NotificationPopoverProps) {
   const { t } = useTranslation()
   return (
@@ -353,7 +402,13 @@ export function NotificationPopover({
           </TabsList>
 
           <TabsContent value='notice' className='mt-2'>
-            <NoticeContent notice={notice} loading={loading} t={t} />
+            <NoticeContent
+              notice={notice}
+              loading={loading}
+              t={t}
+              read={noticeRead}
+              onView={onViewNotice}
+            />
           </TabsContent>
 
           <TabsContent value='announcements' className='mt-2'>
@@ -361,6 +416,8 @@ export function NotificationPopover({
               announcements={announcements}
               loading={loading}
               t={t}
+              readKeys={readKeys}
+              onView={onViewAnnouncement}
             />
           </TabsContent>
         </Tabs>

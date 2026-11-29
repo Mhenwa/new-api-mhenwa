@@ -24,6 +24,7 @@ import {
   FileText,
   FlaskConical,
   HeartPulse,
+  Image,
   Key,
   LayoutDashboard,
   ListTodo,
@@ -64,6 +65,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Playground'),
             url: '/playground',
             icon: FlaskConical,
+          },
+          {
+            title: t('GPT Image Playground'),
+            url: '/image-playground',
+            icon: Image,
           },
           {
             title: t('Chat'),

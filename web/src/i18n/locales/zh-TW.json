@@ -7945,6 +7945,11 @@
     "Failed to prepare image playground API key": "設定生圖站專用 API 金鑰失敗",
     "Image playground API token preparation": "設定生圖站專用 API 權杖",
     "Prepare image playground API token": "設定生圖站專用 API 權杖",
-    "Prepare image playground API token “{{name}}”": "設定生圖站專用 API 權杖「{{name}}」"
+    "Prepare image playground API token “{{name}}”": "設定生圖站專用 API 權杖「{{name}}」",
+    "GPT Image Playground": "GPT生圖站",
+    "Mark as read": "標記已讀",
+    "Unread": "未讀",
+    "Read": "已讀",
+    "View announcement": "查看公告"
   }
 }

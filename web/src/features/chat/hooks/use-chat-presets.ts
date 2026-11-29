@@ -68,6 +68,7 @@ function extractChats(status: SystemStatus | null): RawChatConfig {
 export function useChatPresets(): {
   chatPresets: ChatPreset[]
   serverAddress: string
+  statusReady: boolean
 } {
   const { status } = useStatus()
 
@@ -82,5 +83,6 @@ export function useChatPresets(): {
   return {
     chatPresets,
     serverAddress,
+    statusReady: Boolean(status),
   }
 }

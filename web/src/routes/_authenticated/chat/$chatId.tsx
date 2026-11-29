@@ -16,14 +16,18 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Link, createFileRoute, redirect } from '@tanstack/react-router'
+import {
+  Link,
+  Navigate,
+  createFileRoute,
+  redirect,
+} from '@tanstack/react-router'
 import { Loader2, MessageCircleWarning } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { ImagePlayground } from '@/features/chat/components/image-playground'
 import { useActiveChatKey } from '@/features/chat/hooks/use-active-chat-key'
 import { useChatPresets } from '@/features/chat/hooks/use-chat-presets'
 import {
@@ -118,13 +122,7 @@ function ChatRouteComponent() {
   }
 
   if (isImagePlayground) {
-    return (
-      <ImagePlayground
-        url={preset.url}
-        serverAddress={serverAddress}
-        title={preset.name}
-      />
-    )
+    return <Navigate to='/image-playground' replace />
   }
 
   if (requiresActiveKey && isPending) {
