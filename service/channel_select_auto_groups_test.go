@@ -465,6 +465,8 @@ func TestAutoGroupRoutingRejectsUnsupportedEndpointsBeforeSelectingChannel(t *te
 		{"Midjourney", http.MethodPost, "/mj/submit/imagine", ""},
 		{"Suno", http.MethodPost, "/suno/submit/music", ""},
 		{"video task", http.MethodPost, "/v1/videos", ""},
+		{"Gemini durable prediction", http.MethodPost, "/v1beta/models/veo:predictLongRunning", ""},
+		{"Gemini batch task", http.MethodPost, "/v1beta/models/gemini:batchGenerateContent", ""},
 		{"Realtime", http.MethodGet, "/v1/realtime", "websocket"},
 		{"Responses socket", http.MethodGet, "/v1/responses", "websocket"},
 		{"WebSocket upgrade on HTTP route", http.MethodPost, "/v1/chat/completions", "websocket"},
@@ -533,6 +535,21 @@ func createChannelSelectAutoGroupsChannel(t *testing.T, db *gorm.DB, id int, gro
 		Priority:  &priority,
 		Weight:    weight,
 	}).Error)
+}
+
+func TestAutoGroupRoutingSupportsNativeClaudeMessages(t *testing.T) {
+	db := setupChannelSelectAutoGroupsTest(t)
+	disableAutoGroupRedisForTest(t)
+	const modelName = "claude-auto-routing"
+	createChannelSelectAutoGroupsChannel(t, db, 2281, "vip", modelName)
+	model.InitChannelCache()
+	c := newAutoGroupRoutingTestContext(t, `{"messages":[{"role":"user","content":"hello"}]}`, 218, 318)
+	c.Request.URL.Path = "/v1/messages"
+	c.Request.URL.RawQuery = "beta=true"
+	channel, group, err := EnsureAutoGroupRouting(c, modelName).SelectNextAvailableChannel(c, modelName, nil)
+	require.NoError(t, err)
+	require.NotNil(t, channel)
+	assert.Equal(t, "vip", group)
 }
 
 func TestCacheGetRandomSatisfiedChannelUsesTokenAutoGroupsWhenGlobalAutoIsEmpty(t *testing.T) {
