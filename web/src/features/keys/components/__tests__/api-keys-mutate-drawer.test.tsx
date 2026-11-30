@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -123,7 +124,10 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   }
 }
 
-async function renderCreateDrawer(): Promise<void> {
+async function renderCreateDrawer(
+  currentRow?: ApiKey,
+  inheritedGroups = ['vip', 'default']
+): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -154,7 +158,7 @@ async function renderCreateDrawer(): Promise<void> {
     ['token-auto-groups'],
     {
       success: true,
-      data: { groups: ['vip', 'default'], max_count: 3 },
+      data: { groups: inheritedGroups, max_count: 3 },
     },
     { updatedAt: freshAt }
   )
@@ -166,7 +170,11 @@ async function renderCreateDrawer(): Promise<void> {
     path: '/keys',
     component: () => (
       <ApiKeysProvider>
-        <ApiKeysMutateDrawer open onOpenChange={() => undefined} />
+        <ApiKeysMutateDrawer
+          open
+          currentRow={currentRow}
+          onOpenChange={() => undefined}
+        />
       </ApiKeysProvider>
     ),
   })
@@ -210,12 +218,14 @@ function findButton(text: string, required = true): HTMLButtonElement | null {
 }
 
 function getControlByLabel(labelText: 'Name' | 'Quantity'): HTMLInputElement
-function getControlByLabel(labelText: 'Group'): HTMLButtonElement
+function getControlByLabel(labelText: 'Fixed group'): HTMLButtonElement
 function getControlByLabel(labelText: 'Auto group order'): HTMLElement
 function getControlByLabel(labelText: string): HTMLElement {
-  const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
-    (candidate) => candidate.textContent?.trim() === labelText
-  )
+  const label = [
+    ...document.querySelectorAll<HTMLLabelElement>(
+      'label[data-slot="form-label"]'
+    ),
+  ].find((candidate) => candidate.textContent?.trim() === labelText)
   if (!label) {
     throw new Error(`Expected label "${labelText}"`)
   }
@@ -262,11 +272,242 @@ afterEach(() => {
 })
 
 describe('API keys mutate drawer Auto group integration', () => {
+  test('supports keyboard mode selection and exposes its selected state', async () => {
+    installApiFixtures([])
+    await renderCreateDrawer()
+    const fixed = screen.getByRole('radio', { name: 'Fixed group' })
+    fireEvent.click(fixed)
+    expect(fixed).toBeChecked()
+    fixed.focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(
+      screen.getByRole('radio', { name: 'Automatic groups' })
+    ).toBeChecked()
+    expect(
+      screen.getByRole('radiogroup', { name: 'Grouping method' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('combobox', { name: 'Fixed group' })
+    ).not.toBeInTheDocument()
+  })
+
+  test('disables automatic routing and falls back to a fixed group when Auto permission is revoked', async () => {
+    installApiFixtures([])
+    await renderCreateDrawer()
+    act(() =>
+      renderedDrawer?.queryClient.setQueryData(['user-groups'], {
+        success: true,
+        data: { default: { desc: 'Standard access', ratio: 1 } },
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('radio', { name: 'Automatic groups' })
+      ).toHaveAttribute('aria-disabled', 'true')
+    )
+    fireEvent.click(screen.getByRole('radio', { name: 'Automatic groups' }))
+    expect(screen.getByRole('radio', { name: 'Fixed group' })).toBeChecked()
+    expect(getControlByLabel('Fixed group')).toHaveTextContent('default')
+  })
+
+  test('blocks saving inherited automatic routing with no authorized global group and accepts a custom group', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    const getFixture = apiClient.get
+    apiClient.get = async (url) =>
+      url === '/api/token/auto-groups'
+        ? { data: { success: true, data: { groups: [], max_count: 3 } } }
+        : getFixture(url)
+    await renderCreateDrawer(undefined, [])
+    changeInput(getControlByLabel('Name'), 'custom-required')
+    fireEvent.click(findButton('Save changes', true))
+    expect(
+      await screen.findByText(
+        'No authorized groups are available in the global Auto order. Select a custom group.'
+      )
+    ).toBeVisible()
+    expect(payloads).toHaveLength(0)
+    const addGroup = getControlByLabel(
+      'Auto group order'
+    ).querySelector<HTMLButtonElement>('button[role="combobox"]')
+    if (!addGroup) throw new Error('Expected custom group picker')
+    selectComboboxOption(addGroup, 'Priority access')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]?.auto_groups).toEqual(['vip'])
+  })
+
+  test('shows numeric errors beside their controls and saves after valid values are entered', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'validated-key')
+    const timeout = screen.getByRole('spinbutton', {
+      name: 'First response timeout (seconds)',
+    })
+    const interval = screen.getByRole('spinbutton', {
+      name: 'Request association interval (seconds)',
+    })
+    fireEvent.change(timeout, { target: { value: '0' } })
+    fireEvent.change(interval, { target: { value: '86401' } })
+    fireEvent.click(findButton('Save changes', true))
+    expect(
+      await screen.findByText(
+        'First response timeout must be a whole number between 1 and 3600 seconds'
+      )
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        'Request association interval must be a whole number between 1 and 86400 seconds'
+      )
+    ).toBeVisible()
+    expect(timeout).toHaveAttribute('aria-invalid', 'true')
+    expect(interval).toHaveAttribute('aria-invalid', 'true')
+    expect(payloads).toHaveLength(0)
+    fireEvent.change(timeout, { target: { value: '1' } })
+    fireEvent.change(interval, { target: { value: '86400' } })
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+  })
+
+  test('shows legacy compatibility without updating until the user saves the new automatic settings', async () => {
+    installApiFixtures([])
+    const legacy: ApiKey = {
+      id: 1,
+      name: 'legacy-auto',
+      key: '',
+      status: 1,
+      remain_quota: 0,
+      used_quota: 0,
+      unlimited_quota: true,
+      expired_time: -1,
+      created_time: 1,
+      accessed_time: 0,
+      group: 'auto',
+      auto_groups: [],
+      cross_group_retry: false,
+      model_limits_enabled: false,
+      model_limits: '',
+      allow_ips: '',
+      allow_user_quota_query: true,
+    }
+    const getFixture = apiClient.get
+    apiClient.get = async (url) =>
+      url === '/api/token/1'
+        ? { data: { success: true, data: legacy } }
+        : getFixture(url)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    await renderCreateDrawer(legacy)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'This key keeps its legacy Auto behavior until you save.'
+    )
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'First response timeout (seconds)',
+      })
+    ).toHaveValue(60)
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'Request association interval (seconds)',
+      })
+    ).toHaveValue(300)
+    expect(put).not.toHaveBeenCalled()
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        '/api/token/',
+        expect.objectContaining({
+          id: 1,
+          auto_group_timeout_seconds: 60,
+          auto_group_affinity_seconds: 300,
+          cross_group_retry: true,
+        })
+      )
+    )
+  })
+
+  test('shows automatic routing defaults, saves changed seconds, and provides no retry opt-out', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+
+    expect(
+      screen.getByRole('radio', { name: 'Automatic groups' })
+    ).toBeChecked()
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'First response timeout (seconds)',
+      })
+    ).toHaveValue(60)
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'Request association interval (seconds)',
+      })
+    ).toHaveValue(300)
+    expect(
+      screen.getByText(
+        'Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.'
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('switch', { name: 'Cross-group retry' })
+    ).not.toBeInTheDocument()
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'First response timeout (seconds)',
+      }),
+      { target: { value: '90' } }
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Request association interval (seconds)',
+      }),
+      { target: { value: '600' } }
+    )
+    changeInput(getControlByLabel('Name'), 'timed-key')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      auto_group_timeout_seconds: 90,
+      auto_group_affinity_seconds: 600,
+      cross_group_retry: true,
+    })
+  })
+
+  test('clears automatic fields when the fixed mode is saved and retains the fixed choice between mode switches', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    fireEvent.click(screen.getByRole('radio', { name: 'Fixed group' }))
+    selectComboboxOption(getControlByLabel('Fixed group'), 'Priority access')
+    fireEvent.click(screen.getByRole('radio', { name: 'Automatic groups' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Fixed group' }))
+    expect(getControlByLabel('Fixed group')).toHaveTextContent('vip')
+    expect(
+      screen.queryByRole('spinbutton', {
+        name: 'First response timeout (seconds)',
+      })
+    ).not.toBeInTheDocument()
+    changeInput(getControlByLabel('Name'), 'fixed-key')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      group: 'vip',
+      auto_groups: [],
+      auto_group_timeout_seconds: 0,
+      auto_group_affinity_seconds: 0,
+      cross_group_retry: false,
+    })
+  })
+
   test('shows monitored group status and opens the group status page', async () => {
     installApiFixtures([])
     await renderCreateDrawer()
 
-    selectComboboxOption(getControlByLabel('Group'), 'Priority access')
+    fireEvent.click(screen.getByRole('radio', { name: 'Fixed group' }))
+    selectComboboxOption(getControlByLabel('Fixed group'), 'Priority access')
     expect(await screen.findByText('Healthy')).toBeInTheDocument()
     expect(
       await screen.findByText('Observed success rate: 100%')
@@ -285,8 +526,9 @@ describe('API keys mutate drawer Auto group integration', () => {
     installApiFixtures(createdPayloads)
     await renderCreateDrawer()
 
-    const groupTrigger = getControlByLabel('Group')
-    expect(groupTrigger.textContent?.includes('auto')).toBe(true)
+    expect(
+      screen.getByRole('radio', { name: 'Automatic groups' })
+    ).toBeChecked()
     expect(
       document.body.textContent?.includes(
         'Using the complete global Auto order (2 groups)'
@@ -310,6 +552,8 @@ describe('API keys mutate drawer Auto group integration', () => {
       expect(payload.group).toBe('auto')
       expect(payload.auto_groups).toEqual([])
       expect(payload.cross_group_retry).toBe(true)
+      expect(payload.auto_group_timeout_seconds).toBe(60)
+      expect(payload.auto_group_affinity_seconds).toBe(300)
     }
   })
 
@@ -335,10 +579,10 @@ describe('API keys mutate drawer Auto group integration', () => {
     )
     expect(findButton('Restore global Auto', true).disabled).toBe(false)
 
-    const groupTrigger = getControlByLabel('Group')
-    selectComboboxOption(groupTrigger, 'Standard access')
+    fireEvent.click(screen.getByRole('radio', { name: 'Fixed group' }))
+    selectComboboxOption(getControlByLabel('Fixed group'), 'Standard access')
     expect(document.querySelector('button[aria-label="Remove vip"]')).toBe(null)
-    selectComboboxOption(groupTrigger, 'Automatic routing')
+    fireEvent.click(screen.getByRole('radio', { name: 'Automatic groups' }))
 
     expect(
       document.querySelector('button[aria-label="Remove vip"]')

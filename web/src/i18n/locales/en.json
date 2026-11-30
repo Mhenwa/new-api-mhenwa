@@ -7951,6 +7951,26 @@
     "Mark as read": "Mark as read",
     "Unread": "Unread",
     "Read": "Read",
-    "View announcement": "View announcement"
+    "View announcement": "View announcement",
+    "Fixed group": "Fixed group",
+    "Automatic groups": "Automatic groups",
+    "Grouping method": "Grouping method",
+    "First response timeout (seconds)": "First response timeout (seconds)",
+    "Request association interval (seconds)": "Request association interval (seconds)",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "No authorized groups are available in the global Auto order. Select a custom group.",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "First response timeout must be a whole number between 1 and 3600 seconds",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "Request association interval must be a whole number between 1 and 86400 seconds",
+    "Uses the automatic group order configured for this API key.": "Uses the automatic group order configured for this API key.",
+    "Auto group timeout must be between 1 and 3600 seconds": "Auto group timeout must be between 1 and 3600 seconds",
+    "Auto group affinity must be between 1 and 86400 seconds": "Auto group affinity must be between 1 and 86400 seconds",
+    "Auto group timeout and affinity must both be zero or both be configured": "Auto group timeout and affinity must both be zero or both be configured",
+    "At least one Auto group must be available": "At least one Auto group must be available",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time."
   }
 }

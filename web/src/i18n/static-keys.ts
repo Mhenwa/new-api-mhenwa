@@ -19,6 +19,10 @@ For commercial licensing, please contact support@quantumnous.com
 // Static translation keys that don't get picked up by the t('...') regex.
 // These cover dynamic labels (e.g. constants, configs) that are passed into t at runtime.
 export const STATIC_I18N_KEYS = [
+  'Auto group timeout must be between 1 and 3600 seconds',
+  'Auto group affinity must be between 1 and 86400 seconds',
+  'Auto group timeout and affinity must both be zero or both be configured',
+  'At least one Auto group must be available',
   'GPT Image Playground',
   'Mark as read',
   'Unread',

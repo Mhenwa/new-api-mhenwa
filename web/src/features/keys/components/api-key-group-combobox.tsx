@@ -133,12 +133,14 @@ export function ApiKeyGroupCombobox({
       const ratioText = String(option.ratio ?? '').toLowerCase()
       return (
         option.value.toLowerCase().includes(search) ||
+        (option.value === 'auto' &&
+          t('Automatic groups').toLowerCase().includes(search)) ||
         option.label.toLowerCase().includes(search) ||
         option.desc?.toLowerCase().includes(search) ||
         ratioText.includes(search)
       )
     })
-  }, [options, searchValue])
+  }, [options, searchValue, t])
 
   const handleSelect = (selectedValue: string) => {
     onValueChange(selectedValue)
@@ -174,11 +176,17 @@ export function ApiKeyGroupCombobox({
         <span className='flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3'>
           <span className='min-w-0'>
             <span className='block truncate font-medium'>
-              {selectedOption?.label || placeholder || t('Select a group')}
+              {isAutoSelected
+                ? t('Automatic groups')
+                : selectedOption?.label || placeholder || t('Select a group')}
             </span>
-            {selectedOption?.desc && (
+            {(isAutoSelected || selectedOption?.desc) && (
               <span className='text-muted-foreground block truncate text-[11px] sm:text-xs'>
-                {selectedOption.desc}
+                {isAutoSelected
+                  ? t(
+                      'Uses the automatic group order configured for this API key.'
+                    )
+                  : selectedOption?.desc}
               </span>
             )}
             <GroupStatusLine
@@ -246,11 +254,15 @@ export function ApiKeyGroupCombobox({
                     />
                     <span className='min-w-0 flex-1'>
                       <span className='block truncate font-medium'>
-                        {option.label}
+                        {isAutoOption ? t('Automatic groups') : option.label}
                       </span>
-                      {option.desc && (
+                      {(isAutoOption || option.desc) && (
                         <span className='text-muted-foreground block truncate text-xs'>
-                          {option.desc}
+                          {isAutoOption
+                            ? t(
+                                'Uses the automatic group order configured for this API key.'
+                              )
+                            : option.desc}
                         </span>
                       )}
                       <GroupStatusLine

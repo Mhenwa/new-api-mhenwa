@@ -55,6 +55,98 @@ const baseApiKey: ApiKey = {
 }
 
 describe('API key Auto group form mapping', () => {
+  test('sends bounded automatic routing defaults and always enables cross-group retry', () => {
+    const defaults = getApiKeyFormDefaultValues(true)
+    const payload = transformFormDataToPayload({
+      ...defaults,
+      cross_group_retry: false,
+    })
+
+    expect(payload).toMatchObject({
+      group: 'auto',
+      auto_group_timeout_seconds: 60,
+      auto_group_affinity_seconds: 300,
+      cross_group_retry: true,
+    })
+  })
+
+  test('clears automatic routing settings when a fixed group is saved', () => {
+    const payload = transformFormDataToPayload({
+      ...getApiKeyFormDefaultValues(true),
+      group: 'vip',
+      auto_groups_mode: 'custom',
+      auto_groups: ['vip', 'default'],
+    })
+
+    expect(payload).toMatchObject({
+      group: 'vip',
+      auto_groups: [],
+      auto_group_timeout_seconds: 0,
+      auto_group_affinity_seconds: 0,
+      cross_group_retry: false,
+    })
+  })
+
+  test('upgrades missing and zero legacy settings only in form defaults', () => {
+    for (const legacy of [
+      baseApiKey,
+      {
+        ...baseApiKey,
+        auto_group_timeout_seconds: 0,
+        auto_group_affinity_seconds: 0,
+      },
+    ]) {
+      const defaults = transformApiKeyToFormDefaults(legacy)
+      expect(defaults).toMatchObject({
+        auto_group_timeout_seconds: 60,
+        auto_group_affinity_seconds: 300,
+      })
+    }
+    expect(baseApiKey).not.toHaveProperty('auto_group_timeout_seconds')
+  })
+
+  test('preserves configured automatic routing seconds on edit', () => {
+    const defaults = transformApiKeyToFormDefaults({
+      ...baseApiKey,
+      auto_group_timeout_seconds: 90,
+      auto_group_affinity_seconds: 600,
+    })
+    expect(transformFormDataToPayload(defaults)).toMatchObject({
+      auto_group_timeout_seconds: 90,
+      auto_group_affinity_seconds: 600,
+    })
+  })
+
+  test.each([
+    ['auto_group_timeout_seconds', 0],
+    ['auto_group_timeout_seconds', 3601],
+    ['auto_group_timeout_seconds', 1.5],
+    ['auto_group_affinity_seconds', 0],
+    ['auto_group_affinity_seconds', 86401],
+    ['auto_group_affinity_seconds', 1.5],
+  ])('rejects invalid %s value %s in automatic mode', (field, value) => {
+    const result = getApiKeyFormSchema(t).safeParse({
+      ...getApiKeyFormDefaultValues(true),
+      name: 'automatic key',
+      [field]: value,
+    })
+    expect(result.success).toBe(false)
+    if (result.success) return
+    expect(result.error.issues.some((issue) => issue.path[0] === field)).toBe(
+      true
+    )
+  })
+
+  test('rejects inherited automatic routing when no authorized global group remains', () => {
+    const result = getApiKeyFormSchema(t, 5, 0).safeParse({
+      ...getApiKeyFormDefaultValues(true),
+      name: 'empty inherited key',
+    })
+    expect(result.success).toBe(false)
+    if (result.success) return
+    expect(result.error.issues[0]?.path).toEqual(['auto_groups'])
+  })
+
   test('treats legacy token responses without auto_groups as inheritance', () => {
     const legacyApiKey: Record<string, unknown> = { ...baseApiKey }
     delete legacyApiKey.auto_groups

@@ -35,6 +35,8 @@ export const apiKeySchema = z.object({
   accessed_time: z.number(),
   group: z.string().nullish().default(''),
   auto_groups: z.array(z.string()).nullish().default(null),
+  auto_group_timeout_seconds: z.number().optional(),
+  auto_group_affinity_seconds: z.number().optional(),
   cross_group_retry: z
     .preprocess((v) => {
       if (v === 1) return true
@@ -95,6 +97,8 @@ export interface ApiKeyFormData {
   allow_user_quota_query: boolean
   group: string
   auto_groups: string[]
+  auto_group_timeout_seconds: number
+  auto_group_affinity_seconds: number
   cross_group_retry: boolean
 }
 

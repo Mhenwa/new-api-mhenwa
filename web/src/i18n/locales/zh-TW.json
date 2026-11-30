@@ -7950,6 +7950,26 @@
     "Mark as read": "標記已讀",
     "Unread": "未讀",
     "Read": "已讀",
-    "View announcement": "查看公告"
+    "View announcement": "查看公告",
+    "Fixed group": "固定分組",
+    "Automatic groups": "自動分組",
+    "Grouping method": "分組方式",
+    "First response timeout (seconds)": "首個回應等待上限（秒）",
+    "Request association interval (seconds)": "請求關聯間隔（秒）",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "等待首個有效回應；失敗或逾時後嘗試下一組。最後一組失敗後，從首組再完整嘗試一輪，最多兩輪。回應開始輸出後不再切組。",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "僅當工作階段 ID、快取鍵或經確認的歷史前綴符合，且未超過此間隔時，關聯請求才沿用上次成功的分組；獨立請求從首組開始。",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "此金鑰在儲存前仍沿用舊版 Auto 行為。儲存後，將啟用此處顯示的自動分組設定。",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "全域 Auto 順序中沒有目前有權使用的分組，請選擇自訂分組。",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "首個回應等待上限須為 1 至 3600 秒的整數",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "請求關聯間隔須為 1 至 86400 秒的整數",
+    "Uses the automatic group order configured for this API key.": "使用此 API 金鑰設定的自動分組順序。",
+    "Auto group timeout must be between 1 and 3600 seconds": "自動分組逾時時間須為 1 至 3600 秒",
+    "Auto group affinity must be between 1 and 86400 seconds": "自動分組關聯保留時間須為 1 至 86400 秒",
+    "Auto group timeout and affinity must both be zero or both be configured": "自動分組逾時和關聯保留時間須同時為零，或同時設定有效值",
+    "At least one Auto group must be available": "至少須有一個可用的自動分組",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "回應開始輸出後停止自動切組。有狀態的 WebSocket 工作階段和已受理的非同步工作不會重播。",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "對於串流文字，中轉站收到的首段非空正文、思考內容或工具呼叫資料算作有效回應。回應標頭、心跳、初始狀態事件和空內容不計入。一個片段可能包含多個 token。",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "對於非串流請求，需要讀取並處理完整回應後才能確認有效回應。生圖請求根據圖片相關事件或圖片結果判定。",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "中轉站收到有效內容後即停止計時，即使回覆檢查可能延遲內容在用戶端的顯示。此設定限制開始輸出前的等待時間，不限制總生成時長。"
   }
 }

@@ -66,7 +66,7 @@ describe('API key group table cell', () => {
     const { container } = render(
       <CellHarness group='auto' ratio='自动' crossGroupRetry />
     )
-    const group = screen.getByText('Cross-group')
+    const group = screen.getByText('Automatic groups')
     const multiplier = screen
       .getByText('Auto')
       .closest<HTMLElement>('[data-slot="badge"]')
@@ -93,7 +93,7 @@ describe('API key group table cell', () => {
 
   test('does not invent a multiplier while automatic ratio data is unavailable', () => {
     render(<CellHarness group='auto' />)
-    expect(screen.getByText('Cross-group')).toBeInTheDocument()
+    expect(screen.getByText('Automatic groups')).toBeInTheDocument()
     expect(screen.queryByText('Auto')).not.toBeInTheDocument()
   })
 

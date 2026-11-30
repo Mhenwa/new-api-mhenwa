@@ -551,6 +551,10 @@ func keepUpstreamRedirectResponse(_ *http.Request, _ []*http.Request) error {
 
 func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http.Response, error) {
 	c.Set(common2.UpstreamRequestIdKey, "")
+	if autoAttempt := service.AutoGroupAttemptFromContext(c); autoAttempt != nil {
+		req = req.WithContext(c.Request.Context())
+		autoAttempt.MarkUpstreamStarted()
+	}
 	attempt := relaytrace.FromContext(c.Request.Context()).BeginAttempt(info.GetChannelID(), req.Method, req.URL.String(), "http")
 	req = attempt.TraceRequest(req)
 	client, err := service.GetHttpClientWithProxySettings(info.ChannelSetting.Proxy, info.ChannelSetting)

@@ -7950,6 +7950,26 @@
     "Mark as read": "Đánh dấu đã đọc",
     "Unread": "Chưa đọc",
     "Read": "Đã đọc",
-    "View announcement": "Xem thông báo"
+    "View announcement": "Xem thông báo",
+    "Fixed group": "Nhóm cố định",
+    "Automatic groups": "Nhóm tự động",
+    "Grouping method": "Phương thức chọn nhóm",
+    "First response timeout (seconds)": "Thời gian chờ phản hồi đầu tiên (giây)",
+    "Request association interval (seconds)": "Khoảng thời gian liên kết yêu cầu (giây)",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "Chờ phản hồi hợp lệ đầu tiên. Khi lỗi hoặc hết thời gian chờ, thử nhóm tiếp theo. Sau nhóm cuối, thử lại toàn bộ danh sách một lần. Không chuyển nhóm sau khi bắt đầu xuất phản hồi.",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "Trong khoảng thời gian này, các yêu cầu liên quan chỉ dùng lại nhóm thành công gần nhất khi ID phiên, khóa bộ nhớ đệm hoặc tiền tố lịch sử đã xác minh khớp nhau. Yêu cầu độc lập bắt đầu từ nhóm đầu tiên.",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "Khóa này giữ hành vi Auto cũ cho đến khi bạn lưu. Thao tác lưu sẽ bật các cài đặt định tuyến tự động hiển thị tại đây.",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "Không có nhóm được cấp quyền trong thứ tự Auto toàn cục. Hãy chọn nhóm tùy chỉnh.",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "Thời gian chờ phản hồi đầu tiên phải là số nguyên từ 1 đến 3600 giây",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "Khoảng thời gian liên kết yêu cầu phải là số nguyên từ 1 đến 86400 giây",
+    "Uses the automatic group order configured for this API key.": "Sử dụng thứ tự nhóm tự động được cấu hình cho khóa API này.",
+    "Auto group timeout must be between 1 and 3600 seconds": "Thời gian chờ nhóm tự động phải từ 1 đến 3600 giây",
+    "Auto group affinity must be between 1 and 86400 seconds": "Thời gian duy trì liên kết nhóm tự động phải từ 1 đến 86400 giây",
+    "Auto group timeout and affinity must both be zero or both be configured": "Thời gian chờ và thời gian duy trì liên kết nhóm tự động phải cùng bằng 0 hoặc cùng được cấu hình",
+    "At least one Auto group must be available": "Phải có ít nhất một nhóm tự động khả dụng",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Việc chuyển nhóm tự động dừng sau khi bắt đầu xuất phản hồi. Các phiên WebSocket có trạng thái và tác vụ bất đồng bộ đã được tiếp nhận sẽ không được thực hiện lại.",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "Với văn bản truyền trực tiếp, phần văn bản, nội dung suy luận hoặc dữ liệu gọi công cụ không rỗng đầu tiên mà cổng này nhận được sẽ được tính. Tiêu đề phản hồi, tín hiệu duy trì kết nối, sự kiện trạng thái ban đầu và nội dung rỗng không được tính. Một đoạn có thể chứa nhiều token.",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "Với yêu cầu không truyền trực tiếp, cần đọc và xử lý toàn bộ phản hồi. Yêu cầu tạo ảnh được đánh giá dựa trên sự kiện liên quan đến ảnh hoặc kết quả ảnh.",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Việc tính thời gian dừng khi cổng nhận được nội dung hợp lệ, ngay cả khi quá trình kiểm tra phản hồi làm chậm việc hiển thị trên ứng dụng của bạn. Thiết lập này giới hạn thời gian chờ trước khi xuất nội dung, không giới hạn tổng thời gian tạo."
   }
 }

@@ -135,6 +135,13 @@ func (s *BillingSession) NeedsRefund() bool {
 	return s.needsRefundLocked()
 }
 
+// IsFinalized is a replay barrier, including partially committed settlement.
+func (s *BillingSession) IsFinalized() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settled || s.fundingSettled || s.refunded
+}
+
 func (s *BillingSession) needsRefundLocked() bool {
 	if s.settled || s.refunded || s.fundingSettled {
 		// fundingSettled 时资金来源已提交结算，不能再退预扣费
