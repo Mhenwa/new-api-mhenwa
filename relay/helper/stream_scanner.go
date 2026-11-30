@@ -314,6 +314,7 @@ func StreamScannerHandler(c *gin.Context, resp *http.Response, info *relaycommon
 			if data == "" {
 				continue
 			}
+			service.ObserveAutoGroupStreamEvent(c, data)
 			attempt.ObserveSSE(data)
 			if data != "[DONE]" {
 				if info.ChannelStatusOutput != nil {

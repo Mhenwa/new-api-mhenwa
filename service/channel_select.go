@@ -118,6 +118,11 @@ func (p *RetryParam) ResetRetryNextTry() {
 //	         分组B, 优先级1
 func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, error) {
 	filters := GetChannelConstraints(param.Ctx).Filters
+	if param.TokenGroup == "auto" {
+		if routing := EnsureAutoGroupRouting(param.Ctx, param.ModelName); routing != nil {
+			return routing.SelectNextAvailableChannel(param.Ctx, param.ModelName, filters)
+		}
+	}
 	affinityRetryOffset := param.Ctx.GetInt(ginKeyChannelAffinityRetryOffset)
 
 	if param.TokenGroup == "auto" {
@@ -328,6 +333,19 @@ func SelectChannelForRequest(c *gin.Context, modelName string, retry *RetryParam
 	}
 
 	usingGroup := retry.TokenGroup
+	if usingGroup == "auto" {
+		if routing := EnsureAutoGroupRouting(c, modelName); routing != nil {
+			channel, group, err := routing.SelectNextAvailableChannel(c, modelName, constraints.Filters)
+			if err != nil {
+				final, ok := err.(*types.NewAPIError)
+				if !ok {
+					final = routing.FinalError(c)
+				}
+				return nil, group, &ChannelSelectError{StatusCode: final.StatusCode, Code: final.GetErrorCode(), Message: final.Error()}
+			}
+			return channel, group, nil
+		}
+	}
 	var channel *model.Channel
 	var selectGroup string
 	if retry.GetRetry() == 0 {

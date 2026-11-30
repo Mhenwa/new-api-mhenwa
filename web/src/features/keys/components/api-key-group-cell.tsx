@@ -80,7 +80,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
         }
       >
         <StatusBadge
-          label={t('Cross-group')}
+          label={t('Automatic groups')}
           variant='info'
           copyable={false}
           className='px-0'
@@ -93,9 +93,7 @@ export function ApiKeyGroupCell(props: ApiKeyGroupCellProps) {
       </TooltipTrigger>
       <TooltipContent>
         <span className='text-xs'>
-          {t(
-            'Automatically selects the best available group with circuit breaker mechanism'
-          )}
+          {t('Uses the automatic group order configured for this API key.')}
         </span>
       </TooltipContent>
     </Tooltip>

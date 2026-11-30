@@ -35,7 +35,9 @@ func (input *tokenAutoGroupsInput) UnmarshalJSON(data []byte) error {
 
 type tokenRequest struct {
 	model.Token
-	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
+	AutoGroups               tokenAutoGroupsInput `json:"auto_groups"`
+	AutoGroupTimeoutSeconds  *int                 `json:"auto_group_timeout_seconds"`
+	AutoGroupAffinitySeconds *int                 `json:"auto_group_affinity_seconds"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
 	AllowUserQuotaQuery *bool `json:"allow_user_quota_query"`
 }
@@ -127,6 +129,44 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 		common.ApiError(c, err)
 		return false
 	}
+	return true
+}
+
+func normalizeTokenAutoGroupPolicy(c *gin.Context, token *model.Token) bool {
+	if token.Group != "auto" {
+		token.AutoGroupTimeoutSeconds, token.AutoGroupAffinitySeconds = 0, 0
+		token.CrossGroupRetry = false
+		return true
+	}
+	if err := token.ValidateAutoGroupTiming(); err != nil {
+		common.ApiError(c, err)
+		return false
+	}
+	if token.AutoGroupTimeoutSeconds == 0 {
+		return true
+	}
+	groups, err := token.GetAutoGroups()
+	if err != nil {
+		common.ApiErrorT(c, "At least one Auto group must be available")
+		return false
+	}
+	if len(groups) > 0 {
+		// Recheck a retained snapshot as current permissions may have changed.
+		if !setTokenAutoGroups(c, token, groups) {
+			return false
+		}
+	} else {
+		userGroup, err := getTokenRequestUserGroup(c)
+		if err != nil {
+			common.ApiError(c, err)
+			return false
+		}
+		if len(service.GetUserAutoGroup(userGroup)) == 0 {
+			common.ApiErrorT(c, "At least one Auto group must be available")
+			return false
+		}
+	}
+	token.CrossGroupRetry = true
 	return true
 }
 
@@ -339,6 +379,12 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
+	if request.AutoGroupTimeoutSeconds != nil {
+		token.AutoGroupTimeoutSeconds = *request.AutoGroupTimeoutSeconds
+	}
+	if request.AutoGroupAffinitySeconds != nil {
+		token.AutoGroupAffinitySeconds = *request.AutoGroupAffinitySeconds
+	}
 	if len(token.Name) > 50 {
 		common.ApiErrorT(c, "Token name is too long")
 		return
@@ -376,6 +422,9 @@ func AddToken(c *gin.Context) {
 		token.CrossGroupRetry = false
 		_ = token.SetAutoGroups(nil)
 	}
+	if !normalizeTokenAutoGroupPolicy(c, &token) {
+		return
+	}
 	key, err := common.GenerateKey()
 	if err != nil {
 		common.ApiErrorT(c, "Failed to generate token")
@@ -383,20 +432,22 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	cleanToken := model.Token{
-		UserId:             c.GetInt("id"),
-		Name:               token.Name,
-		Key:                key,
-		CreatedTime:        common.GetTimestamp(),
-		AccessedTime:       common.GetTimestamp(),
-		ExpiredTime:        token.ExpiredTime,
-		RemainQuota:        token.RemainQuota,
-		UnlimitedQuota:     token.UnlimitedQuota,
-		ModelLimitsEnabled: token.ModelLimitsEnabled,
-		ModelLimits:        token.ModelLimits,
-		AllowIps:           token.AllowIps,
-		Group:              token.Group,
-		CrossGroupRetry:    token.CrossGroupRetry,
-		AutoGroups:         token.AutoGroups,
+		UserId:                   c.GetInt("id"),
+		Name:                     token.Name,
+		Key:                      key,
+		CreatedTime:              common.GetTimestamp(),
+		AccessedTime:             common.GetTimestamp(),
+		ExpiredTime:              token.ExpiredTime,
+		RemainQuota:              token.RemainQuota,
+		UnlimitedQuota:           token.UnlimitedQuota,
+		ModelLimitsEnabled:       token.ModelLimitsEnabled,
+		ModelLimits:              token.ModelLimits,
+		AllowIps:                 token.AllowIps,
+		Group:                    token.Group,
+		CrossGroupRetry:          token.CrossGroupRetry,
+		AutoGroups:               token.AutoGroups,
+		AutoGroupTimeoutSeconds:  token.AutoGroupTimeoutSeconds,
+		AutoGroupAffinitySeconds: token.AutoGroupAffinitySeconds,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
 	err = cleanToken.Insert()
@@ -496,6 +547,12 @@ func UpdateToken(c *gin.Context) {
 		}
 		cleanToken.Group = token.Group
 		cleanToken.CrossGroupRetry = token.CrossGroupRetry
+		if request.AutoGroupTimeoutSeconds != nil {
+			cleanToken.AutoGroupTimeoutSeconds = *request.AutoGroupTimeoutSeconds
+		}
+		if request.AutoGroupAffinitySeconds != nil {
+			cleanToken.AutoGroupAffinitySeconds = *request.AutoGroupAffinitySeconds
+		}
 		if token.Group != "auto" {
 			cleanToken.CrossGroupRetry = false
 			_ = cleanToken.SetAutoGroups(nil)
@@ -503,6 +560,9 @@ func UpdateToken(c *gin.Context) {
 			if !setTokenAutoGroups(c, cleanToken, request.AutoGroups.Groups) {
 				return
 			}
+		}
+		if !normalizeTokenAutoGroupPolicy(c, cleanToken) {
+			return
 		}
 	}
 	err = cleanToken.Update()
@@ -531,6 +591,8 @@ func UpdateToken(c *gin.Context) {
 			{"group", previous.Group != cleanToken.Group},
 			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
 			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
+			{"auto_group_timeout_seconds", previous.AutoGroupTimeoutSeconds != cleanToken.AutoGroupTimeoutSeconds},
+			{"auto_group_affinity_seconds", previous.AutoGroupAffinitySeconds != cleanToken.AutoGroupAffinitySeconds},
 		} {
 			if field.changed {
 				changedFields = append(changedFields, field.name)

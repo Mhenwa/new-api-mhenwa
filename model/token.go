@@ -95,28 +95,48 @@ func GetOrCreatePlaygroundToken(userID int, expectedUserGroup string) (*Token, b
 }
 
 type Token struct {
-	Id                 int            `json:"id"`
-	UserId             int            `json:"user_id" gorm:"index"`
-	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
-	Status             int            `json:"status" gorm:"default:1"`
-	Name               string         `json:"name" gorm:"index" `
-	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
-	AccessedTime       int64          `json:"accessed_time" gorm:"bigint"`
-	ExpiredTime        int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
-	RemainQuota        int            `json:"remain_quota" gorm:"default:0"`
-	UnlimitedQuota     bool           `json:"unlimited_quota"`
-	ModelLimitsEnabled bool           `json:"model_limits_enabled"`
-	ModelLimits        string         `json:"model_limits" gorm:"type:text"`
-	AllowIps           *string        `json:"allow_ips" gorm:"default:''"`
-	UsedQuota          int            `json:"used_quota" gorm:"default:0"` // used quota
-	Group              string         `json:"group" gorm:"default:''"`
-	CrossGroupRetry    bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
-	AutoGroups         string         `json:"-" gorm:"type:text"`
-	DeletedAt          gorm.DeletedAt `gorm:"index"`
+	Id                       int            `json:"id"`
+	UserId                   int            `json:"user_id" gorm:"index"`
+	Key                      string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
+	Status                   int            `json:"status" gorm:"default:1"`
+	Name                     string         `json:"name" gorm:"index" `
+	CreatedTime              int64          `json:"created_time" gorm:"bigint"`
+	AccessedTime             int64          `json:"accessed_time" gorm:"bigint"`
+	ExpiredTime              int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
+	RemainQuota              int            `json:"remain_quota" gorm:"default:0"`
+	UnlimitedQuota           bool           `json:"unlimited_quota"`
+	ModelLimitsEnabled       bool           `json:"model_limits_enabled"`
+	ModelLimits              string         `json:"model_limits" gorm:"type:text"`
+	AllowIps                 *string        `json:"allow_ips" gorm:"default:''"`
+	UsedQuota                int            `json:"used_quota" gorm:"default:0"` // used quota
+	Group                    string         `json:"group" gorm:"default:''"`
+	CrossGroupRetry          bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
+	AutoGroups               string         `json:"-" gorm:"type:text"`
+	AutoGroupTimeoutSeconds  int            `json:"auto_group_timeout_seconds" gorm:"default:0"`
+	AutoGroupAffinitySeconds int            `json:"auto_group_affinity_seconds" gorm:"default:0"`
+	DeletedAt                gorm.DeletedAt `gorm:"index"`
 	// 允许用此令牌查询所属用户的额度；新建令牌默认开启，已有令牌升级后保持关闭
 	AllowUserQuotaQuery bool   `json:"allow_user_quota_query"`
 	CacheExpiresAt      int64  `json:"-" gorm:"-"`
 	CacheMAC            string `json:"-" gorm:"-"`
+}
+
+// ValidateAutoGroupTiming preserves the legacy zero/zero policy and rejects
+// partial or out-of-range settings before a timed Auto policy is used.
+func (token *Token) ValidateAutoGroupTiming() error {
+	if token.AutoGroupTimeoutSeconds == 0 && token.AutoGroupAffinitySeconds == 0 {
+		return nil
+	}
+	if token.AutoGroupTimeoutSeconds == 0 || token.AutoGroupAffinitySeconds == 0 {
+		return common.NewMessage("Auto group timeout and affinity must both be zero or both be configured")
+	}
+	if token.AutoGroupTimeoutSeconds < 1 || token.AutoGroupTimeoutSeconds > 3600 {
+		return common.NewMessage("Auto group timeout must be between 1 and 3600 seconds")
+	}
+	if token.AutoGroupAffinitySeconds < 1 || token.AutoGroupAffinitySeconds > 86400 {
+		return common.NewMessage("Auto group affinity must be between 1 and 86400 seconds")
+	}
+	return nil
 }
 
 func (token *Token) GetAutoGroups() ([]string, error) {
@@ -401,6 +421,7 @@ func (token *Token) Update() (err error) {
 	}
 	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
 		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups",
+		"auto_group_timeout_seconds", "auto_group_affinity_seconds",
 		"allow_user_quota_query").Updates(token).Error
 }
 

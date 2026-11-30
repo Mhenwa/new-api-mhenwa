@@ -7950,6 +7950,23 @@
     "Mark as read": "Marquer comme lu",
     "Unread": "Non lu",
     "Read": "Lu",
-    "View announcement": "Voir l’annonce"
+    "View announcement": "Voir l’annonce",
+    "Fixed group": "Groupe fixe",
+    "Automatic groups": "Groupes automatiques",
+    "Grouping method": "Mode de groupement",
+    "First response timeout (seconds)": "Délai de la première réponse (secondes)",
+    "Request association interval (seconds)": "Intervalle d’association des requêtes (secondes)",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "Attend la première réponse valide. En cas d’échec ou de délai dépassé, essaie le groupe suivant. Après le dernier groupe, réessaie toute la liste une fois. Aucun changement de groupe après le début de la réponse.",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "Dans cet intervalle, les requêtes liées réutilisent le dernier groupe ayant réussi uniquement si un ID de session, une clé de cache ou un préfixe d’historique vérifié correspond. Les requêtes indépendantes commencent au premier groupe.",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "Cette clé conserve l’ancien fonctionnement Auto jusqu’à l’enregistrement. L’enregistrement active les paramètres de routage automatique affichés ici.",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "Aucun groupe autorisé n’est disponible dans l’ordre Auto global. Sélectionnez un groupe personnalisé.",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "Le délai de première réponse doit être un entier entre 1 et 3600 secondes",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "L’intervalle d’association doit être un entier entre 1 et 86400 secondes",
+    "Uses the automatic group order configured for this API key.": "Utilise l’ordre des groupes automatiques configuré pour cette clé API.",
+    "Auto group timeout must be between 1 and 3600 seconds": "Le délai des groupes automatiques doit être compris entre 1 et 3600 secondes",
+    "Auto group affinity must be between 1 and 86400 seconds": "La durée d’affinité des groupes automatiques doit être comprise entre 1 et 86400 secondes",
+    "Auto group timeout and affinity must both be zero or both be configured": "Le délai et la durée d’affinité des groupes automatiques doivent être tous deux nuls ou tous deux configurés",
+    "At least one Auto group must be available": "Au moins un groupe automatique doit être disponible",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Le changement automatique s’arrête dès que la réponse commence. Les sessions WebSocket avec état et les tâches asynchrones déjà acceptées ne sont pas rejouées."
   }
 }

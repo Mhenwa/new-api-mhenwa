@@ -11,16 +11,18 @@ const (
 	ContextKeyRequestStartTime ContextKey = "request_start_time"
 
 	/* token related keys */
-	ContextKeyTokenUnlimited         ContextKey = "token_unlimited_quota"
-	ContextKeyTokenKey               ContextKey = "token_key"
-	ContextKeyTokenId                ContextKey = "token_id"
-	ContextKeyTokenGroup             ContextKey = "token_group"
-	ContextKeyOriginTasks            ContextKey = "origin_tasks"
-	ContextKeyChannelConstraints     ContextKey = "channel_constraints"
-	ContextKeyTokenModelLimitEnabled ContextKey = "token_model_limit_enabled"
-	ContextKeyTokenModelLimit        ContextKey = "token_model_limit"
-	ContextKeyTokenCrossGroupRetry   ContextKey = "token_cross_group_retry"
-	ContextKeyTokenAutoGroups        ContextKey = "token_auto_groups"
+	ContextKeyTokenUnlimited                ContextKey = "token_unlimited_quota"
+	ContextKeyTokenKey                      ContextKey = "token_key"
+	ContextKeyTokenId                       ContextKey = "token_id"
+	ContextKeyTokenGroup                    ContextKey = "token_group"
+	ContextKeyOriginTasks                   ContextKey = "origin_tasks"
+	ContextKeyChannelConstraints            ContextKey = "channel_constraints"
+	ContextKeyTokenModelLimitEnabled        ContextKey = "token_model_limit_enabled"
+	ContextKeyTokenModelLimit               ContextKey = "token_model_limit"
+	ContextKeyTokenCrossGroupRetry          ContextKey = "token_cross_group_retry"
+	ContextKeyTokenAutoGroups               ContextKey = "token_auto_groups"
+	ContextKeyTokenAutoGroupTimeoutSeconds  ContextKey = "token_auto_group_timeout_seconds"
+	ContextKeyTokenAutoGroupAffinitySeconds ContextKey = "token_auto_group_affinity_seconds"
 
 	/* channel related keys */
 	ContextKeyChannelId                ContextKey = "channel_id"

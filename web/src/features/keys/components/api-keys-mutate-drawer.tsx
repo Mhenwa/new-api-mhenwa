@@ -26,7 +26,7 @@ import {
   Settings2,
   WalletCards,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useForm, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -58,6 +58,8 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Sheet,
   SheetClose,
@@ -71,7 +73,6 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useChannelStatus } from '@/features/channel-status/hooks/use-channel-status'
 import { aggregateChannelStatusByGroup } from '@/features/channel-status/lib/group-status'
-import { RelatedPolicyLink } from '@/features/system-settings/request-policies/related-policy-link'
 import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
@@ -126,6 +127,7 @@ export function ApiKeysMutateDrawer({
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
+  const lastFixedGroup = useRef('default')
   const defaultUseAutoGroup = status?.default_use_auto_group === true
 
   // Fetch models
@@ -190,6 +192,14 @@ export function ApiKeysMutateDrawer({
     [groupStatusMap, groupsData, t]
   )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
+  const fixedGroups = useMemo(
+    () => groups.filter((group) => group.value !== 'auto'),
+    [groups]
+  )
+  const fallbackFixedGroup =
+    fixedGroups.find((group) => group.value === 'default')?.value ??
+    fixedGroups[0]?.value ??
+    ''
   const availableAutoGroupNames = useMemo(
     () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
     [groups]
@@ -213,8 +223,8 @@ export function ApiKeysMutateDrawer({
       ? Number(autoGroupsData?.data?.max_count)
       : 5
   const schema = useMemo(
-    () => getApiKeyFormSchema(t, maxAutoGroups),
-    [t, maxAutoGroups]
+    () => getApiKeyFormSchema(t, maxAutoGroups, globalAutoGroups.length),
+    [t, maxAutoGroups, globalAutoGroups.length]
   )
 
   const form = useForm<ApiKeyFormValues>({
@@ -246,19 +256,23 @@ export function ApiKeysMutateDrawer({
     if (initializedTarget === target) return
     if (isUpdate && currentRow) {
       if (apiKeyData?.success && apiKeyData.data) {
-        form.reset(
-          transformApiKeyToFormDefaults(
-            apiKeyData.data,
-            availableAutoGroupNames,
-            maxAutoGroups
-          )
+        const defaults = transformApiKeyToFormDefaults(
+          apiKeyData.data,
+          availableAutoGroupNames,
+          maxAutoGroups
         )
+        form.reset(defaults)
+        lastFixedGroup.current =
+          defaults.group === 'auto'
+            ? fallbackFixedGroup
+            : defaults.group || fallbackFixedGroup
         setInitializedTarget(target)
       }
     } else {
       form.reset(
         getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
       )
+      lastFixedGroup.current = fallbackFixedGroup
       setInitializedTarget(target)
     }
   }, [
@@ -279,6 +293,7 @@ export function ApiKeysMutateDrawer({
     availableAutoGroupNames,
     maxAutoGroups,
     initializedTarget,
+    fallbackFixedGroup,
   ])
 
   const formTarget =
@@ -405,6 +420,7 @@ export function ApiKeysMutateDrawer({
         <Form {...form}>
           <form
             id='api-key-form'
+            noValidate
             onSubmit={form.handleSubmit(onSubmit, onInvalid)}
             aria-busy={!isFormInitialized}
             inert={!isFormInitialized || isSubmitting ? true : undefined}
@@ -436,39 +452,86 @@ export function ApiKeysMutateDrawer({
                 name='group'
                 render={({ field }) => (
                   <FormItem>
-                    <div className='flex items-center justify-between gap-2'>
-                      <FormLabel>{t('Group')}</FormLabel>
-                      <Link
-                        to='/channel-status'
-                        className='text-primary inline-flex items-center gap-1 text-xs font-normal hover:underline'
-                      >
-                        {t('View group status')}
-                        <ExternalLink className='size-3.5' aria-hidden='true' />
-                      </Link>
-                    </div>
+                    <FormLabel>{t('Grouping method')}</FormLabel>
                     <FormControl>
-                      <ApiKeyGroupCombobox
-                        options={groups}
-                        value={field.value}
-                        onValueChange={(group) => {
-                          field.onChange(group)
-                          if (group === 'auto') {
-                            form.setValue('cross_group_retry', true, {
-                              shouldDirty: true,
-                            })
+                      <RadioGroup
+                        aria-label={t('Grouping method')}
+                        value={field.value === 'auto' ? 'auto' : 'fixed'}
+                        onValueChange={(mode) => {
+                          if (mode === 'auto') {
+                            if (field.value !== 'auto') {
+                              lastFixedGroup.current =
+                                field.value || fallbackFixedGroup
+                            }
+                            field.onChange('auto')
                             return
                           }
-                          form.setValue('cross_group_retry', false, {
-                            shouldDirty: true,
-                          })
+                          field.onChange(
+                            fixedGroups.some(
+                              (group) => group.value === lastFixedGroup.current
+                            )
+                              ? lastFixedGroup.current
+                              : fallbackFixedGroup
+                          )
                         }}
-                        placeholder={t('Select a group')}
-                      />
+                        className='grid-cols-2 gap-3'
+                      >
+                        <Label className='flex cursor-pointer items-center gap-2 rounded-lg border p-3'>
+                          <RadioGroupItem value='fixed' />
+                          {t('Fixed group')}
+                        </Label>
+                        <Label
+                          data-disabled={!backendHasAuto || undefined}
+                          className='flex cursor-pointer items-center gap-2 rounded-lg border p-3 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50'
+                        >
+                          <RadioGroupItem
+                            value='auto'
+                            disabled={!backendHasAuto}
+                          />
+                          {t('Automatic groups')}
+                        </Label>
+                      </RadioGroup>
                     </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}
               />
+
+              {selectedGroup !== 'auto' && (
+                <FormField
+                  control={form.control}
+                  name='group'
+                  render={({ field }) => (
+                    <FormItem>
+                      <div className='flex items-center justify-between gap-2'>
+                        <FormLabel>{t('Fixed group')}</FormLabel>
+                        <Link
+                          to='/channel-status'
+                          className='text-primary inline-flex items-center gap-1 text-xs font-normal hover:underline'
+                        >
+                          {t('View group status')}
+                          <ExternalLink
+                            className='size-3.5'
+                            aria-hidden='true'
+                          />
+                        </Link>
+                      </div>
+                      <FormControl>
+                        <ApiKeyGroupCombobox
+                          options={fixedGroups}
+                          value={field.value}
+                          onValueChange={(group) => {
+                            field.onChange(group)
+                            lastFixedGroup.current = group
+                          }}
+                          placeholder={t('Select a group')}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
               {selectedGroup === 'auto' && (
                 <FormField
@@ -512,31 +575,90 @@ export function ApiKeysMutateDrawer({
               )}
 
               {selectedGroup === 'auto' && (
-                <FormField
-                  control={form.control}
-                  name='cross_group_retry'
-                  render={({ field }) => (
-                    <FormItem className={sideDrawerSwitchItemClassName()}>
-                      <div className='flex flex-col gap-0.5'>
-                        <FormLabel className='text-sm'>
-                          {t('Cross-group retry')}
+                <>
+                  <FormField
+                    control={form.control}
+                    name='auto_group_timeout_seconds'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t('First response timeout (seconds)')}
                         </FormLabel>
-                        <FormDescription className='line-clamp-2 text-xs sm:line-clamp-none'>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type='number'
+                            min={1}
+                            max={3600}
+                            step={1}
+                            onChange={(event) =>
+                              field.onChange(
+                                event.target.value === ''
+                                  ? 0
+                                  : Number(event.target.value)
+                              )
+                            }
+                          />
+                        </FormControl>
+                        <FormDescription>
                           {t(
-                            'When enabled, if channels in the current group fail, it will try channels in the next group in order.'
+                            'Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.'
                           )}
-                          <RelatedPolicyLink section='routing' />
+                          <span className='mt-1 block'>
+                            {t(
+                              'Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.'
+                            )}
+                          </span>
                         </FormDescription>
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={!!field.value}
-                          onCheckedChange={field.onChange}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='auto_group_affinity_seconds'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t('Request association interval (seconds)')}
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            {...field}
+                            type='number'
+                            min={1}
+                            max={86400}
+                            step={1}
+                            onChange={(event) =>
+                              field.onChange(
+                                event.target.value === ''
+                                  ? 0
+                                  : Number(event.target.value)
+                              )
+                            }
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  {isUpdate &&
+                    !apiKeyData?.data?.auto_group_timeout_seconds && (
+                      <p
+                        className='text-muted-foreground text-xs'
+                        role='status'
+                      >
+                        {t(
+                          'This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.'
+                        )}
+                      </p>
+                    )}
+                </>
               )}
 
               <FormField

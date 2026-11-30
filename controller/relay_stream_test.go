@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,12 +17,17 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -90,6 +96,369 @@ func TestRelayKeepAliveDuringImagePreparation(t *testing.T) {
 	require.Contains(t, string(remaining), "event: error\n")
 	require.Contains(t, string(remaining), `"type":"error"`)
 	require.Contains(t, string(remaining), "data: ")
+}
+
+func TestAutoGroupAttemptBuffersControlEventsAndRetriesBeforeOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name, first string
+		fail        bool
+	}{
+		{"responses lifecycle", "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"old\"}}\n\n", false},
+		{"chat role", "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n", false},
+		{"empty tool calls", "data: {\"choices\":[{\"delta\":{\"tool_calls\":[]}}]}\n\n", false},
+		{"empty content array", "data: {\"choices\":[{\"delta\":{\"content\":[]}}]}\n\n", false},
+		{"empty message item", "data: {\"type\":\"response.output_item.added\",\"item\":{\"type\":\"message\",\"content\":[]}}\n\n", false},
+		{"empty delta", "data: {\"type\":\"response.output_text.delta\",\"delta\":\"\"}\n\n", false},
+		{"upstream failure", "data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"provider failed\"}}}\n\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			original := c.Request.Context()
+			attempt := service.BeginAutoGroupAttempt(c, time.Second)
+			c.Header("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(c.Writer, tc.first)
+			c.Writer.Flush()
+			assert.Empty(t, recorder.Body.String(), "control events from a discarded attempt must not reach the client")
+			assert.False(t, attempt.Committed())
+			if tc.fail {
+				require.Error(t, attempt.ResponseError(nil))
+			} else {
+				_, err := io.WriteString(c.Writer, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\n")
+				require.NoError(t, err)
+				assert.True(t, attempt.Committed())
+				assert.Contains(t, recorder.Body.String(), "hello")
+				assert.Contains(t, recorder.Body.String(), tc.first)
+			}
+			attempt.Finish()
+			assert.Equal(t, original, c.Request.Context())
+		})
+	}
+}
+
+func TestAutoGroupAttemptTimeoutCancelsAndJoinsUpstream(t *testing.T) {
+	service.InitHttpClient()
+	started, stopped := make(chan struct{}), make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(started)
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+		close(stopped)
+	}))
+	defer upstream.Close()
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	attempt := service.BeginAutoGroupAttempt(c, 200*time.Millisecond)
+	request, err := http.NewRequest(http.MethodPost, upstream.URL, strings.NewReader("{}"))
+	require.NoError(t, err)
+	_, err = channel.DoRequest(c, request, &relaycommon.RelayInfo{ChannelMeta: &relaycommon.ChannelMeta{}})
+	require.Error(t, err)
+	<-started
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("the previous upstream request was not cancelled")
+	}
+	apiErr := attempt.ResponseError(nil)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, types.ErrorCodeChannelResponseTimeExceeded, apiErr.GetErrorCode())
+	attempt.Finish()
+	assert.NoError(t, c.Request.Context().Err())
+}
+
+type autoGroupRelayTest struct {
+	engine *gin.Engine
+	user   *model.User
+	token  *model.Token
+	mu     sync.Mutex
+	order  []string
+}
+
+func newAutoGroupRelayTest(t *testing.T, upstream func(string, int, http.ResponseWriter, *http.Request)) *autoGroupRelayTest {
+	t.Helper()
+	user, token := setupResponsesWSRequestTest(t)
+	configureTokenAutoGroupsTest(t, "5", `["vip","default"]`)
+	require.NoError(t, i18n.Init())
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP","auto":"Auto"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":2}`))
+	previousPrices := ratio_setting.ModelPrice2JSONString()
+	previousBatch, previousLogs, previousCount, previousErrorLogs := common.BatchUpdateEnabled, common.LogConsumeEnabled, constant.CountToken, constant.ErrorLogEnabled
+	previousStreamingTimeout := constant.StreamingTimeout
+	common.BatchUpdateEnabled, common.LogConsumeEnabled, constant.CountToken, constant.ErrorLogEnabled = false, true, false, false
+	constant.StreamingTimeout = 20
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"auto-routing-model":0.0001}`))
+	t.Cleanup(func() {
+		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
+		common.BatchUpdateEnabled, common.LogConsumeEnabled, constant.CountToken, constant.ErrorLogEnabled = previousBatch, previousLogs, previousCount, previousErrorLogs
+		constant.StreamingTimeout = previousStreamingTimeout
+	})
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Log{}))
+	require.NoError(t, model.DB.Model(user).Updates(map[string]any{"quota": 10000, "setting": `{"billing_preference":"wallet_only"}`}).Error)
+	token.Group, token.AutoGroups, token.CrossGroupRetry = "auto", `["vip","default"]`, true
+	token.AutoGroupTimeoutSeconds, token.AutoGroupAffinitySeconds = 1, 300
+	token.RemainQuota = 10000
+	require.NoError(t, model.DB.Save(token).Error)
+	fixture := &autoGroupRelayTest{user: user, token: token}
+	for _, group := range []string{"vip", "default"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			fixture.mu.Lock()
+			fixture.order = append(fixture.order, group)
+			attempt := len(fixture.order)
+			fixture.mu.Unlock()
+			upstream(group, attempt, w, r)
+		}))
+		t.Cleanup(server.Close)
+		ch := &model.Channel{Name: "auto-" + group, Key: "fixture-upstream-key", Status: common.ChannelStatusEnabled, Type: constant.ChannelTypeOpenAI, Group: group, Models: "auto-routing-model", BaseURL: &server.URL}
+		require.NoError(t, model.DB.Create(ch).Error)
+		require.NoError(t, model.DB.Create(&model.Ability{ChannelId: ch.Id, Group: group, Model: "auto-routing-model", Enabled: true}).Error)
+	}
+	service.InitHttpClient()
+	engine := gin.New()
+	engine.POST("/v1/chat/completions", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) {
+		defer common.CleanupBodyStorage(c)
+		Relay(c, types.RelayFormatOpenAI)
+	})
+	fixture.engine = engine
+	return fixture
+}
+
+func (f *autoGroupRelayTest) request(t *testing.T, cacheKey string, stream bool) *httptest.ResponseRecorder {
+	t.Helper()
+	body := fmt.Sprintf(`{"model":"auto-routing-model","messages":[{"role":"user","content":"hello"}],"prompt_cache_key":%q,"stream":%t}`, cacheKey, stream)
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer sk-"+f.token.Key)
+	w := httptest.NewRecorder()
+	f.engine.ServeHTTP(w, r)
+	return w
+}
+
+func TestAutoGroupRelayTwoRoundsAndSingleSettlement(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		if attempt <= 3 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"message":"upstream rejected","type":"upstream_error"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"auto-ok","choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	})
+	response := fixture.request(t, "first-chain", false)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "answer")
+	assert.Equal(t, []string{"vip", "default", "vip", "default"}, fixture.order)
+	var user model.User
+	var token model.Token
+	require.NoError(t, model.DB.First(&user, fixture.user.Id).Error)
+	require.NoError(t, model.DB.First(&token, fixture.token.Id).Error)
+	assert.Equal(t, 9950, user.Quota, "only the successful group is billed once")
+	assert.Equal(t, 9950, token.RemainQuota)
+	assert.Equal(t, 50, token.UsedQuota)
+	var consumes int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("token_id = ? AND type = ?", token.Id, model.LogTypeConsume).Count(&consumes).Error)
+	assert.EqualValues(t, 1, consumes)
+	response = fixture.request(t, "first-chain", false)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, "default", fixture.order[4], "related requests reuse the last successful group")
+	response = fixture.request(t, "independent-chain", false)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, "vip", fixture.order[5], "independent requests restart at the first group")
+}
+
+func TestAutoGroupRelayExhaustionReportsLastGroupAndRefunds(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = fmt.Fprintf(w, `{"error":{"message":%q,"type":"upstream_error"}}`, group+" quota exceeded")
+	})
+	response := fixture.request(t, "all-fail", false)
+	assert.Equal(t, http.StatusTooManyRequests, response.Code, response.Body.String())
+	assert.Equal(t, []string{"vip", "default", "vip", "default"}, fixture.order)
+	assert.Contains(t, response.Body.String(), "default quota exceeded")
+	assert.Contains(t, response.Body.String(), "All available groups failed")
+	assert.Contains(t, response.Body.String(), "所有可用分组均失败")
+	require.Eventually(t, func() bool {
+		var user model.User
+		var token model.Token
+		return model.DB.First(&user, fixture.user.Id).Error == nil && model.DB.First(&token, fixture.token.Id).Error == nil && user.Quota == 10000 && token.RemainQuota == 10000 && token.UsedQuota == 0
+	}, time.Second, 10*time.Millisecond, "the one request reservation must be refunded")
+}
+
+func TestAutoGroupImageRelaySwitchesAndBillsOnlySuccessfulGroup(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if group == "vip" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(w, `{"error":{"message":"image provider unavailable","type":"upstream_error"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"created":1,"data":[{"b64_json":"aW1hZ2U="}]}`)
+	})
+	fixture.engine.POST("/v1/images/generations", middleware.TokenAuth(), middleware.Distribute(), func(c *gin.Context) {
+		defer common.CleanupBodyStorage(c)
+		Relay(c, types.RelayFormatOpenAIImage)
+	})
+	r := httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{"model":"auto-routing-model","prompt":"red square","n":1,"response_format":"b64_json"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+	w := httptest.NewRecorder()
+	fixture.engine.ServeHTTP(w, r)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, []string{"vip", "default"}, fixture.order)
+	assert.Contains(t, w.Body.String(), "aW1hZ2U=")
+	var token model.Token
+	require.NoError(t, model.DB.First(&token, fixture.token.Id).Error)
+	assert.Equal(t, 9950, token.RemainQuota)
+	assert.Equal(t, 50, token.UsedQuota)
+}
+
+func TestAutoGroupRelayTimeoutDiscardsMetadataBeforeNextGroup(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if group == "vip" {
+			_, _ = io.WriteString(w, "data: {\"id\":\"discarded-id\",\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(4 * time.Second):
+			}
+			return
+		}
+		_, _ = io.WriteString(w, "data: {\"id\":\"kept-id\",\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n")
+	})
+	response := fixture.request(t, "timeout-chain", true)
+	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, []string{"vip", "default"}, fixture.order)
+	assert.Contains(t, response.Body.String(), "answer")
+	assert.NotContains(t, response.Body.String(), "discarded-id")
+}
+
+func TestAutoGroupAttemptAllowsLargeCompletedImageEvents(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
+	attempt := service.BeginAutoGroupAttempt(c, time.Second)
+	defer attempt.Finish()
+	c.Header("Content-Type", "text/event-stream")
+	payload := "data: {\"type\":\"image_generation.completed\",\"b64_json\":\"" + strings.Repeat("A", 512<<10) + "\"}\n\n"
+	n, err := io.WriteString(c.Writer, payload)
+	require.NoError(t, err)
+	assert.Equal(t, len(payload), n)
+	assert.Equal(t, payload, w.Body.String(), "the metadata limit must never reject a normal image payload")
+}
+
+func TestAutoGroupAttemptDiscardsFailedResponseHeaders(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	c.Header("X-Request-Id", "gateway-id")
+	first := service.BeginAutoGroupAttempt(c, time.Second)
+	c.Header("Content-Type", "text/event-stream")
+	c.Header("Content-Length", "1")
+	c.Header("Content-Encoding", "gzip")
+	c.Header("X-Codex-Turn-State", "failed-provider")
+	_, _ = io.WriteString(c.Writer, "data: {\"error\":{\"message\":\"failed\"}}\n\n")
+	first.Finish()
+	for _, name := range []string{"Content-Length", "Content-Encoding", "X-Codex-Turn-State"} {
+		assert.Empty(t, c.Writer.Header().Get(name))
+	}
+	second := service.BeginAutoGroupAttempt(c, time.Second)
+	defer second.Finish()
+	c.Header("Content-Type", "text/event-stream")
+	_, err := io.WriteString(c.Writer, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"success\"}\n\n")
+	require.NoError(t, err)
+	assert.Contains(t, w.Body.String(), "success")
+	assert.Equal(t, "gateway-id", w.Header().Get("X-Request-Id"))
+	assert.Empty(t, w.Header().Get("Content-Length"))
+}
+
+func TestAutoGroupRelaySkipsUnsafeJobProvidersBeforeSubmitting(t *testing.T) {
+	for _, provider := range []int{constant.ChannelTypeCoze, constant.ChannelTypeReplicate, constant.ChannelTypeDify, constant.ChannelTypeXunfei, constant.ChannelTypeAws, constant.ChannelTypeTaskPlugin} {
+		t.Run(strconv.Itoa(provider), func(t *testing.T) {
+			fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"safe"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+			})
+			require.NoError(t, model.DB.Model(&model.Channel{}).Where("name = ?", "auto-vip").Update("type", provider).Error)
+			response := fixture.request(t, "native-job", false)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			assert.Equal(t, []string{"default"}, fixture.order, "never submit a durable job while probing an automatic group")
+		})
+	}
+}
+
+func TestAutoGroupRelayStartedOutputDisablesFirstResponseDeadline(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"started\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(1100 * time.Millisecond):
+			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"completed\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+		}
+	})
+	response := fixture.request(t, "long-output", true)
+	assert.Equal(t, []string{"vip"}, fixture.order)
+	assert.Contains(t, response.Body.String(), "started")
+	assert.Contains(t, response.Body.String(), "completed", "the first-response timeout must not cap total generation time")
+}
+
+func TestAutoGroupRelayProtocolErrorBeforeOutputSwitches(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if group == "vip" {
+			_, _ = io.WriteString(w, "data: {\"error\":{\"message\":\"stream-start rejected\",\"type\":\"upstream_error\"}}\n\n")
+			return
+		}
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	})
+	response := fixture.request(t, "protocol-failure", true)
+	assert.Equal(t, []string{"vip", "default"}, fixture.order)
+	assert.Contains(t, response.Body.String(), "answer")
+	assert.NotContains(t, response.Body.String(), "stream-start rejected")
+}
+
+func TestAutoGroupRelayClientCancellationStopsSwitchingAndRefunds(t *testing.T) {
+	started := make(chan struct{})
+	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
+		if attempt == 1 {
+			close(started)
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(3 * time.Second):
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"auto-routing-model","messages":[{"role":"user","content":"hello"}]}`)).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+	done := make(chan struct{})
+	go func() { fixture.engine.ServeHTTP(httptest.NewRecorder(), r); close(done) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("upstream request did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled relay did not finish")
+	}
+	assert.Equal(t, []string{"vip"}, fixture.order)
+	require.Eventually(t, func() bool {
+		var user model.User
+		var token model.Token
+		return model.DB.First(&user, fixture.user.Id).Error == nil && model.DB.First(&token, fixture.token.Id).Error == nil && user.Quota == 10000 && token.RemainQuota == 10000
+	}, time.Second, 10*time.Millisecond)
 }
 
 func TestRelayKeepAliveAcrossUpstreamRetries(t *testing.T) {

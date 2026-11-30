@@ -28,7 +28,11 @@ import type { ApiKey, ApiKeyFormData } from '../types'
 // Form Schema
 // ============================================================================
 
-export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
+export function getApiKeyFormSchema(
+  t: TFunction,
+  maxAutoGroups = 5,
+  inheritedAutoGroupCount?: number
+) {
   const autoGroupLimit =
     Number.isInteger(maxAutoGroups) && maxAutoGroups > 0 ? maxAutoGroups : 5
 
@@ -44,11 +48,26 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
       group: z.string().optional(),
       auto_groups_mode: z.enum(['inherit', 'custom']),
       auto_groups: z.array(z.string()),
+      auto_group_timeout_seconds: z.number(),
+      auto_group_affinity_seconds: z.number(),
       cross_group_retry: z.boolean().optional(),
       tokenCount: z.number().min(1).optional(),
     })
     .superRefine((data, ctx) => {
       if (data.group === 'auto') {
+        if (
+          data.auto_groups_mode === 'inherit' &&
+          inheritedAutoGroupCount === 0
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_groups'],
+            message: t(
+              'No authorized groups are available in the global Auto order. Select a custom group.'
+            ),
+          })
+        }
+
         if (
           data.auto_groups_mode === 'custom' &&
           data.auto_groups.length === 0
@@ -77,6 +96,33 @@ export function getApiKeyFormSchema(t: TFunction, maxAutoGroups = 5) {
             code: 'custom',
             path: ['auto_groups'],
             message: t('Auto groups must not contain duplicates'),
+          })
+        }
+
+        if (
+          !Number.isInteger(data.auto_group_timeout_seconds) ||
+          data.auto_group_timeout_seconds < 1 ||
+          data.auto_group_timeout_seconds > 3600
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_group_timeout_seconds'],
+            message: t(
+              'First response timeout must be a whole number between 1 and 3600 seconds'
+            ),
+          })
+        }
+        if (
+          !Number.isInteger(data.auto_group_affinity_seconds) ||
+          data.auto_group_affinity_seconds < 1 ||
+          data.auto_group_affinity_seconds > 86400
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['auto_group_affinity_seconds'],
+            message: t(
+              'Request association interval must be a whole number between 1 and 86400 seconds'
+            ),
           })
         }
       }
@@ -115,6 +161,8 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   group: DEFAULT_GROUP,
   auto_groups_mode: 'inherit',
   auto_groups: [],
+  auto_group_timeout_seconds: 60,
+  auto_group_affinity_seconds: 300,
   cross_group_retry: true,
   tokenCount: 1,
 }
@@ -159,7 +207,11 @@ export function transformFormDataToPayload(
       data.group === 'auto' && data.auto_groups_mode === 'custom'
         ? data.auto_groups
         : [],
-    cross_group_retry: data.group === 'auto' ? !!data.cross_group_retry : false,
+    cross_group_retry: data.group === 'auto',
+    auto_group_timeout_seconds:
+      data.group === 'auto' ? data.auto_group_timeout_seconds : 0,
+    auto_group_affinity_seconds:
+      data.group === 'auto' ? data.auto_group_affinity_seconds : 0,
   }
 }
 
@@ -194,6 +246,8 @@ export function transformApiKeyToFormDefaults(
     group: apiKey.group || DEFAULT_GROUP,
     auto_groups_mode: autoGroupsMode,
     auto_groups: autoGroups,
+    auto_group_timeout_seconds: apiKey.auto_group_timeout_seconds || 60,
+    auto_group_affinity_seconds: apiKey.auto_group_affinity_seconds || 300,
     cross_group_retry: !!apiKey.cross_group_retry,
     tokenCount: 1,
   }

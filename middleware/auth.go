@@ -685,6 +685,16 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 	if token == nil {
 		return fmt.Errorf("token is nil")
 	}
+	timeoutSeconds, affinitySeconds := 0, 0
+	crossGroupRetry := false
+	if token.Group == "auto" {
+		if err := token.ValidateAutoGroupTiming(); err != nil {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return err
+		}
+		timeoutSeconds, affinitySeconds = token.AutoGroupTimeoutSeconds, token.AutoGroupAffinitySeconds
+		crossGroupRetry = token.CrossGroupRetry || timeoutSeconds > 0
+	}
 	c.Set("id", token.UserId)
 	c.Set("token_id", token.Id)
 	c.Set("token_key", token.Key)
@@ -700,7 +710,9 @@ func SetupContextForToken(c *gin.Context, token *model.Token, parts ...string) e
 		c.Set("token_model_limit_enabled", false)
 	}
 	common.SetContextKey(c, constant.ContextKeyTokenGroup, token.Group)
-	common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, token.CrossGroupRetry)
+	common.SetContextKey(c, constant.ContextKeyTokenCrossGroupRetry, crossGroupRetry)
+	common.SetContextKey(c, constant.ContextKeyTokenAutoGroupTimeoutSeconds, timeoutSeconds)
+	common.SetContextKey(c, constant.ContextKeyTokenAutoGroupAffinitySeconds, affinitySeconds)
 	if token.AutoGroups != "" {
 		autoGroups, err := token.GetAutoGroups()
 		if err != nil {

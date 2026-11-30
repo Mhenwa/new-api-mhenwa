@@ -7950,6 +7950,23 @@
     "Mark as read": "既読にする",
     "Unread": "未読",
     "Read": "既読",
-    "View announcement": "お知らせを見る"
+    "View announcement": "お知らせを見る",
+    "Fixed group": "固定グループ",
+    "Automatic groups": "自動グループ",
+    "Grouping method": "グループの選択方法",
+    "First response timeout (seconds)": "最初の応答の待機上限（秒）",
+    "Request association interval (seconds)": "リクエストの関連付け間隔（秒）",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "最初の有効な応答を待ちます。失敗またはタイムアウト時は次のグループを試します。最後のグループの後、一覧全体をもう一度試します。応答の出力開始後はグループを切り替えません。",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "この間隔内で、セッション ID、キャッシュキー、または検証済みの履歴プレフィックスが一致した場合のみ、関連リクエストは前回成功したグループを再利用します。独立したリクエストは先頭のグループから開始します。",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "保存するまでは、このキーの従来の Auto 動作が維持されます。保存すると、ここに表示されている自動ルーティング設定が有効になります。",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "グローバル Auto の順序に使用権限のあるグループがありません。カスタムグループを選択してください。",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "最初の応答の待機上限は 1～3600 秒の整数で指定してください",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "リクエストの関連付け間隔は 1～86400 秒の整数で指定してください",
+    "Uses the automatic group order configured for this API key.": "この API キーに設定された自動グループの順序を使用します。",
+    "Auto group timeout must be between 1 and 3600 seconds": "自動グループのタイムアウトは 1～3600 秒で指定してください",
+    "Auto group affinity must be between 1 and 86400 seconds": "自動グループの関連付け保持時間は 1～86400 秒で指定してください",
+    "Auto group timeout and affinity must both be zero or both be configured": "自動グループのタイムアウトと関連付け保持時間は、両方をゼロにするか両方を設定してください",
+    "At least one Auto group must be available": "使用可能な自動グループが少なくとも 1 つ必要です",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "応答の出力開始後は自動切り替えを停止します。状態を保持する WebSocket セッションと、受け付け済みの非同期タスクは再実行しません。"
   }
 }

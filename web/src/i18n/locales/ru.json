@@ -7950,6 +7950,23 @@
     "Mark as read": "Отметить как прочитанное",
     "Unread": "Не прочитано",
     "Read": "Прочитано",
-    "View announcement": "Открыть объявление"
+    "View announcement": "Открыть объявление",
+    "Fixed group": "Фиксированная группа",
+    "Automatic groups": "Автоматические группы",
+    "Grouping method": "Способ выбора группы",
+    "First response timeout (seconds)": "Ожидание первого ответа (секунды)",
+    "Request association interval (seconds)": "Интервал связывания запросов (секунды)",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "Ожидание первого корректного ответа. При ошибке или тайм-ауте используется следующая группа. После последней группы весь список повторяется один раз. После начала вывода ответа группа не меняется.",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "В пределах этого интервала связанные запросы используют последнюю успешную группу только при совпадении ID сеанса, ключа кеша или проверенного префикса истории. Независимые запросы начинаются с первой группы.",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "До сохранения ключ использует прежнее поведение Auto. Сохранение включает показанные здесь настройки автоматической маршрутизации.",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "В глобальном порядке Auto нет доступных разрешённых групп. Выберите собственную группу.",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "Ожидание первого ответа должно быть целым числом от 1 до 3600 секунд",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "Интервал связывания запросов должен быть целым числом от 1 до 86400 секунд",
+    "Uses the automatic group order configured for this API key.": "Использует порядок автоматических групп, настроенный для этого API-ключа.",
+    "Auto group timeout must be between 1 and 3600 seconds": "Тайм-аут автоматических групп должен составлять от 1 до 3600 секунд",
+    "Auto group affinity must be between 1 and 86400 seconds": "Период привязки автоматических групп должен составлять от 1 до 86400 секунд",
+    "Auto group timeout and affinity must both be zero or both be configured": "Тайм-аут и период привязки автоматических групп должны быть оба равны нулю либо оба настроены",
+    "At least one Auto group must be available": "Должна быть доступна хотя бы одна автоматическая группа",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Автоматическое переключение прекращается после начала вывода. Сеансы WebSocket с сохранением состояния и уже принятые асинхронные задачи не запускаются повторно."
   }
 }

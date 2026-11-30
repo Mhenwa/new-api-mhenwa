@@ -208,6 +208,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 	}()
 
+	autoRouting := service.AutoGroupRoutingFromContext(c)
+	if autoRouting != nil && relayInfo.IsStream {
+		// Keep the write-budget wrapper outside per-attempt writers, so it
+		// survives their cleanup without resetting headers during keepalive.
+		helper.SetEventStreamHeaders(c)
+	}
 	generalSettings := operation_setting.GetGeneralSetting()
 	if relayFormat == types.RelayFormatClaude && relayInfo.IsStream && generalSettings.PingIntervalEnabled {
 		stopKeepAlive := helper.StartStreamKeepAlive(c, time.Duration(generalSettings.PingIntervalSeconds)*time.Second)
@@ -231,7 +237,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	relayInfo.RetryIndex = 0
 	relayInfo.LastError = nil
 
-	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+	for ; autoRouting != nil && !autoRouting.Exhausted() || autoRouting == nil && retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
+		if autoRouting != nil {
+			if c.Request.Context().Err() != nil {
+				newAPIError = types.NewErrorWithStatusCode(c.Request.Context().Err(), types.ErrorCodeDoRequestFailed, 499, types.ErrOptionWithSkipRetry())
+				break
+			}
+			relayInfo.IsStream = request.IsStream(c.Request)
+			relayInfo.ReceivedResponseCount = 0
+		}
 		relayInfo.StreamStatus = nil
 		relayInfo.PerformanceBusinessRejection = false
 		relayInfo.PerformanceOutputTokens = 0
@@ -240,6 +254,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if channelErr != nil {
 			logger.LogError(c, channelErr.Error())
 			newAPIError = channelErr
+			if autoRouting != nil && !autoRouting.Exhausted() && !types.IsSkipRetryError(channelErr) && c.Request.Context().Err() == nil && autoRouting.Advance(channelErr) {
+				continue
+			}
+			if autoRouting != nil && autoRouting.Exhausted() {
+				newAPIError = autoRouting.FinalError(c)
+			}
 			break
 		}
 		service.AppendUsedChannel(c, channel.Id)
@@ -267,18 +287,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		// The request plugins' reply checks read the answer this attempt
 		// writes; without a reply instance nothing changes.
-		finishReply := requestplugin.Reply(c, relayFormat, relayInfo)
-		switch relayFormat {
-		case types.RelayFormatOpenAIRealtime:
-			newAPIError = relay.WssHelper(c, relayInfo)
-		case types.RelayFormatClaude:
-			newAPIError = relay.ClaudeHelper(c, relayInfo)
-		case types.RelayFormatGemini:
-			newAPIError = geminiRelayHandler(c, relayInfo)
-		default:
-			newAPIError = relayHandler(c, relayInfo)
+		var attemptTimeout time.Duration
+		if autoRouting != nil && relayFormat != types.RelayFormatOpenAIRealtime && channel.Type != constant.ChannelTypeTaskPlugin {
+			attemptTimeout = autoRouting.Timeout()
 		}
-		finishReply()
+		var autoAttempt *service.AutoGroupAttempt
+		newAPIError, autoAttempt = executeRelayAttempt(c, relayFormat, relayInfo, attemptTimeout)
 		if audit := relaytrace.FromContext(c.Request.Context()); audit != nil {
 			if newAPIError != nil {
 				audit.Observe("relay_response", newAPIError)
@@ -293,6 +307,9 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 		if newAPIError == nil {
 			service.MarkRequestPolicySuccess(c, relayInfo.StreamStatus)
+			if autoRouting != nil {
+				autoRouting.RememberSuccess(c, relayInfo)
+			}
 			relayInfo.LastError = nil
 			return
 		}
@@ -301,8 +318,17 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		relayInfo.LastError = newAPIError
 
 		decision := service.DecideRelayRetry(c, newAPIError, common.RetryTimes-retryParam.GetRetry())
+		if autoRouting != nil {
+			decision = service.DecideAutoGroupRetry(c, relayInfo, autoAttempt, newAPIError)
+			if decision.Action == "retry" && !autoRouting.Advance(newAPIError) {
+				decision.Action, decision.Reason = "stop", "auto_groups_exhausted"
+			}
+		}
 		service.RecordPolicyFailure(c, channel.Id, newAPIError, decision)
 		processChannelError(c, *types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey, common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()), newAPIError, relayInfo)
+		if autoRouting != nil && autoRouting.Exhausted() {
+			newAPIError = autoRouting.FinalError(c)
+		}
 
 		if decision.Action != "retry" {
 			break
@@ -314,6 +340,33 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		retryLogStr := common.LogText("retry: %s", strings.Trim(strings.Join(strings.Fields(fmt.Sprint(useChannel)), "->"), "[]"))
 		logger.LogInfo(c, retryLogStr)
 	}
+}
+
+// executeRelayAttempt keeps request cancellation and writer restoration scoped
+// to the handler, including panics. No later group shares its live transport.
+func executeRelayAttempt(c *gin.Context, format types.RelayFormat, info *relaycommon.RelayInfo, timeout time.Duration) (apiErr *types.NewAPIError, attempt *service.AutoGroupAttempt) {
+	if timeout > 0 {
+		attempt = service.BeginAutoGroupAttempt(c, timeout)
+		defer attempt.Finish()
+	}
+	finishReply := requestplugin.Reply(c, format, info)
+	switch format {
+	case types.RelayFormatOpenAIRealtime:
+		apiErr = relay.WssHelper(c, info)
+	case types.RelayFormatClaude:
+		apiErr = relay.ClaudeHelper(c, info)
+	case types.RelayFormatGemini:
+		apiErr = geminiRelayHandler(c, info)
+	default:
+		apiErr = relayHandler(c, info)
+	}
+	finishReply()
+	if attempt != nil {
+		if responseErr := attempt.ResponseError(info); responseErr != nil {
+			apiErr = responseErr
+		}
+	}
+	return apiErr, attempt
 }
 
 func writeRelayStreamError(c *gin.Context, format types.RelayFormat, apiError *types.NewAPIError) {
@@ -390,6 +443,12 @@ func getChannel(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service
 	}
 	channel, selectGroup, err := service.CacheGetRandomSatisfiedChannel(retryParam)
 	if err != nil {
+		if apiErr, ok := err.(*types.NewAPIError); ok {
+			return nil, apiErr
+		}
+		if routing := service.AutoGroupRoutingFromContext(c); routing != nil && routing.Exhausted() {
+			return nil, routing.FinalError(c)
+		}
 		return nil, types.NewError(errors.New(i18n.T(c, i18n.MsgRelayRetryGetChannelFailed, map[string]any{"Group": selectGroup, "Model": info.OriginModelName, "Error": err.Error()})), types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
 	}
 	if channel == nil {

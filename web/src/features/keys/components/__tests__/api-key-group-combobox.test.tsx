@@ -16,7 +16,13 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 
 let shouldReduceMotion = false
@@ -97,6 +103,23 @@ function getCommandItem(label: string): HTMLElement {
 }
 
 describe('API key group combobox Auto effect', () => {
+  test('uses an ordered routing description and finds Auto through its visible automatic label', async () => {
+    render(<Harness initialValue='auto' />)
+    const trigger = getTrigger()
+    expect(trigger).toHaveTextContent('Automatic groups')
+    expect(trigger).toHaveTextContent(
+      'Uses the automatic group order configured for this API key.'
+    )
+    expect(trigger).not.toHaveTextContent('Global automatic routing')
+    fireEvent.click(trigger)
+    fireEvent.input(screen.getByPlaceholderText('Search...'), {
+      target: { value: 'Automatic groups' },
+    })
+    await waitFor(() =>
+      expect(getCommandItem('Automatic groups')).toBeVisible()
+    )
+  })
+
   test('uses the compact table capsules in the selected group and dropdown options', () => {
     setReducedMotion(false)
     render(<Harness initialValue='auto' />)
@@ -137,7 +160,7 @@ describe('API key group combobox Auto effect', () => {
     fireEvent.click(trigger)
     expect(trigger).toHaveAttribute('aria-expanded', 'true')
 
-    const autoOption = getCommandItem('Global automatic routing')
+    const autoOption = getCommandItem('Automatic groups')
     expect(autoOption).toHaveAttribute('data-auto-group-effect', 'option')
     expect(autoOption).toHaveAttribute('aria-selected', 'true')
     expect(autoOption).not.toHaveClass('bg-linear-to-r')
@@ -215,7 +238,7 @@ describe('API key group combobox Auto effect', () => {
     expect(within(trigger).getByText('Auto')).toBeInTheDocument()
 
     fireEvent.click(trigger)
-    const autoOption = getCommandItem('Global automatic routing')
+    const autoOption = getCommandItem('Automatic groups')
     expect(autoOption).toHaveAttribute('data-auto-group-effect', 'option')
     expect(autoOption.querySelector('[data-auto-group-flow-border]')).toBe(null)
     expect(within(autoOption).getByText('Auto')).toBeInTheDocument()

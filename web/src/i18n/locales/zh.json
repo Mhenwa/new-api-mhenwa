@@ -7951,6 +7951,23 @@
     "Mark as read": "标记已读",
     "Unread": "未读",
     "Read": "已读",
-    "View announcement": "查看公告"
+    "View announcement": "查看公告",
+    "Fixed group": "固定分组",
+    "Automatic groups": "自动分组",
+    "Grouping method": "分组方式",
+    "First response timeout (seconds)": "首个响应等待上限（秒）",
+    "Request association interval (seconds)": "请求关联间隔（秒）",
+    "Wait for the first valid response. On failure or timeout, try the next group. After the last group, retry the full list once. Never switch groups after response output begins.": "等待首个有效响应；失败或超时后尝试下一组。末组失败后，从首组再完整尝试一轮，最多两轮。响应开始输出后不再切组。",
+    "Related requests within this interval reuse the last successful group only when a session ID, cache key, or verified history prefix matches. Independent requests start from the first group.": "仅当会话 ID、缓存键或经确认的历史前缀匹配，且未超过此间隔时，关联请求才沿用上次成功的分组；独立请求从首组开始。",
+    "This key keeps its legacy Auto behavior until you save. Saving enables the automatic routing settings shown here.": "此密钥在保存前仍沿用旧版 Auto 行为。保存后，将启用此处显示的自动分组设置。",
+    "No authorized groups are available in the global Auto order. Select a custom group.": "全局 Auto 顺序中没有当前有权使用的分组，请选择自定义分组。",
+    "First response timeout must be a whole number between 1 and 3600 seconds": "首个响应等待上限须为 1 至 3600 秒的整数",
+    "Request association interval must be a whole number between 1 and 86400 seconds": "请求关联间隔须为 1 至 86400 秒的整数",
+    "Uses the automatic group order configured for this API key.": "使用此 API 密钥配置的自动分组顺序。",
+    "Auto group timeout must be between 1 and 3600 seconds": "自动分组超时时间须为 1 至 3600 秒",
+    "Auto group affinity must be between 1 and 86400 seconds": "自动分组关联保持时间须为 1 至 86400 秒",
+    "Auto group timeout and affinity must both be zero or both be configured": "自动分组超时和关联保持时间须同时为零，或同时配置有效值",
+    "At least one Auto group must be available": "至少须有一个可用的自动分组",
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "响应开始输出后停止自动切组。有状态的 WebSocket 会话和已被受理的异步任务不会重放。"
   }
 }
