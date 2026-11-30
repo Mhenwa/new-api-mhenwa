@@ -7967,6 +7967,9 @@
     "Auto group affinity must be between 1 and 86400 seconds": "自動グループの関連付け保持時間は 1～86400 秒で指定してください",
     "Auto group timeout and affinity must both be zero or both be configured": "自動グループのタイムアウトと関連付け保持時間は、両方をゼロにするか両方を設定してください",
     "At least one Auto group must be available": "使用可能な自動グループが少なくとも 1 つ必要です",
-    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "応答の出力開始後は自動切り替えを停止します。状態を保持する WebSocket セッションと、受け付け済みの非同期タスクは再実行しません。"
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "応答の出力開始後は自動切り替えを停止します。状態を保持する WebSocket セッションと、受け付け済みの非同期タスクは再実行しません。",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "ストリーミングテキストでは、このゲートウェイが最初に受信した空でない本文、思考内容、またはツール呼び出しデータを有効な応答とみなします。応答ヘッダー、ハートビート、初期状態イベント、空の内容は含みません。1 つのチャンクに複数のトークンが含まれることがあります。",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "非ストリーミングのリクエストでは、応答全体の読み取りと処理が必要です。画像リクエストは画像関連のイベントまたは結果に基づいて判定します。",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "応答チェックによりクライアントへの表示が遅れる場合でも、ゲートウェイが有効な内容を受信した時点で計時を停止します。この設定は出力開始前の待ち時間を制限し、生成全体の時間は制限しません。"
   }
 }

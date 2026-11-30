@@ -606,6 +606,21 @@ export function ApiKeysMutateDrawer({
                           )}
                           <span className='mt-1 block'>
                             {t(
+                              'For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.'
+                            )}
+                          </span>
+                          <span className='mt-1 block'>
+                            {t(
+                              'For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.'
+                            )}
+                          </span>
+                          <span className='mt-1 block'>
+                            {t(
+                              'Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.'
+                            )}
+                          </span>
+                          <span className='mt-1 block'>
+                            {t(
                               'Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.'
                             )}
                           </span>

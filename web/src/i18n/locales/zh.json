@@ -7968,6 +7968,9 @@
     "Auto group affinity must be between 1 and 86400 seconds": "自动分组关联保持时间须为 1 至 86400 秒",
     "Auto group timeout and affinity must both be zero or both be configured": "自动分组超时和关联保持时间须同时为零，或同时配置有效值",
     "At least one Auto group must be available": "至少须有一个可用的自动分组",
-    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "响应开始输出后停止自动切组。有状态的 WebSocket 会话和已被受理的异步任务不会重放。"
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "响应开始输出后停止自动切组。有状态的 WebSocket 会话和已被受理的异步任务不会重放。",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "对于流式文本，中转站收到的首段非空正文、思考内容或工具调用数据算作有效响应。响应头、心跳、初始状态事件和空内容不计入。一个片段可能包含多个 token。",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "对于非流式请求，需要读取并处理完整响应后才能确认有效响应。生图请求根据图片相关事件或图片结果判定。",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "中转站收到有效内容后即停止计时，即使回复检查可能延迟内容在客户端的显示。此设置限制开始输出前的等待时间，不限制总生成时长。"
   }
 }

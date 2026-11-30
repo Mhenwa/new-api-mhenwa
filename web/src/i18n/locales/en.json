@@ -7968,6 +7968,9 @@
     "Auto group affinity must be between 1 and 86400 seconds": "Auto group affinity must be between 1 and 86400 seconds",
     "Auto group timeout and affinity must both be zero or both be configured": "Auto group timeout and affinity must both be zero or both be configured",
     "At least one Auto group must be available": "At least one Auto group must be available",
-    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed."
+    "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.",
+    "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.",
+    "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.",
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time."
   }
 }
