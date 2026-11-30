@@ -175,13 +175,26 @@ func autoGroupRouteSupportsReplay(c *gin.Context) bool {
 	if c.Request == nil || c.Request.URL == nil || c.Request.Method != http.MethodPost || strings.EqualFold(c.Request.Header.Get("Upgrade"), "websocket") {
 		return false
 	}
+	// Claude's ordinary HTTP messages endpoint is not assigned a RelayMode
+	// by Path2RelayMode; its controller uses RelayFormatClaude directly.
+	if c.Request.URL.Path == "/v1/messages" {
+		return true
+	}
+	if relayconstant.Path2RelayMode(c.Request.URL.Path) == relayconstant.RelayModeGemini {
+		for _, suffix := range []string{":generateContent", ":streamGenerateContent", ":embedContent", ":batchEmbedContents"} {
+			if strings.HasSuffix(c.Request.URL.Path, suffix) {
+				return true
+			}
+		}
+		return false
+	}
 	switch relayconstant.Path2RelayMode(c.Request.URL.Path) {
 	case relayconstant.RelayModeChatCompletions, relayconstant.RelayModeCompletions,
 		relayconstant.RelayModeEmbeddings, relayconstant.RelayModeModerations, relayconstant.RelayModeEdits,
 		relayconstant.RelayModeImagesGenerations, relayconstant.RelayModeImagesEdits,
 		relayconstant.RelayModeAudioSpeech, relayconstant.RelayModeAudioTranscription, relayconstant.RelayModeAudioTranslation,
 		relayconstant.RelayModeRerank, relayconstant.RelayModeResponses, relayconstant.RelayModeResponsesCompact,
-		relayconstant.RelayModeGemini, relayconstant.RelayModeAlphaSearch, relayconstant.RelayModeToolsSearch, relayconstant.RelayModeToolsFetch:
+		relayconstant.RelayModeAlphaSearch, relayconstant.RelayModeToolsSearch, relayconstant.RelayModeToolsFetch:
 		return true
 	default:
 		return false
