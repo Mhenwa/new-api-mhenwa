@@ -322,6 +322,13 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		// so neither policy record belongs here.
 		if info != nil && billingPrepared {
 			apiErr = RefundFailedRequestBilling(c, info, apiErr)
+			service.FinalizeUnsettledTokenChargeGuard(c, info)
+		}
+		// Usage settles before runRequest publishes the withheld terminal.
+		// A tripped key reports the guard error instead of a success terminal;
+		// settled work keeps its existing billing and is never retried/refunded.
+		if guardErr := service.TokenChargeGuardError(c); guardErr != nil {
+			apiErr = guardErr
 		}
 		// The request plugins' report hooks get the response once it settled.
 		requestplugin.Report(c, types.RelayFormatOpenAIResponses, info, ingressRecord, cmp.Or(apiErr, stopErr))
@@ -374,6 +381,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 		}
 		state.audit.BeginAttempt(info.ChannelId, "WS", common.GetContextKeyString(c, appconstant.ContextKeyUpstreamRequestOrigin), "websocket")
 		state.audit.Observe("websocket_reused_connection", nil)
+		c.Set("token_charge_guard_upstream_attempted", true)
 		if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 			state.audit.Observe("upstream_write", err)
 			state.closeCode = websocket.CloseInternalServerErr
@@ -436,6 +444,7 @@ func (s *responsesWSSession) runCall(c *gin.Context, state *responsesWSCallState
 			// The HTTP handshake has its own completed audit attempt. Each
 			// response.create is a distinct logical request on that connection.
 			state.audit.BeginAttempt(info.ChannelId, "WS", common.GetContextKeyString(c, appconstant.ContextKeyUpstreamRequestOrigin), "websocket")
+			c.Set("token_charge_guard_upstream_attempted", true)
 			if err := s.writeTarget(websocket.TextMessage, payload); err != nil {
 				state.audit.Observe("upstream_write", err)
 				state.closeCode = websocket.CloseInternalServerErr

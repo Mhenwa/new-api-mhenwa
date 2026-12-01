@@ -199,6 +199,17 @@ func TestJSONColumnDatabaseRoundTrip(t *testing.T) {
 			assert.Equal(t, Properties{}, empty.Properties)
 			assert.Equal(t, TaskPrivateData{}, empty.PrivateData)
 			assert.Nil(t, empty.Payload)
+			guarded := row{Name: "charge-guard-only", PrivateData: TaskPrivateData{ChargeGuardEpoch: common.GetPointer(int64(0))}}
+			require.NoError(t, table.Create(&guarded).Error)
+			var guardedRoundTrip row
+			require.NoError(t, table.Where("name = ?", guarded.Name).First(&guardedRoundTrip).Error)
+			require.NotNil(t, guardedRoundTrip.PrivateData.ChargeGuardEpoch, "epoch zero must remain distinct from a pre-feature task with no marker")
+			assert.Zero(t, *guardedRoundTrip.PrivateData.ChargeGuardEpoch)
+			assert.False(t, guardedRoundTrip.PrivateData.ChargeGuardRecorded)
+			guarded.PrivateData.ChargeGuardRecorded = true
+			require.NoError(t, table.Model(&guarded).Update("private_data", guarded.PrivateData).Error)
+			require.NoError(t, table.Where("name = ?", guarded.Name).First(&guardedRoundTrip).Error)
+			assert.True(t, guardedRoundTrip.PrivateData.ChargeGuardRecorded)
 		})
 	}
 }

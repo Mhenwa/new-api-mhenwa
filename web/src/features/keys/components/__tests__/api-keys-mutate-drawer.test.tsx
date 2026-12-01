@@ -271,6 +271,102 @@ afterEach(() => {
   }
 })
 
+describe('API keys mutate drawer abnormal charge monitoring', () => {
+  test('places monitoring below unlimited quota and keeps its default values when toggled off and on', async () => {
+    installApiFixtures([])
+    await renderCreateDrawer()
+    const unlimited = screen.getByRole('switch', { name: 'Unlimited Quota' })
+    const monitor = screen.getByRole('switch', {
+      name: 'Abnormal charge monitoring',
+    })
+    expect(monitor).toBeChecked()
+    expect(
+      unlimited.compareDocumentPosition(monitor) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    const window = screen.getByRole('spinbutton', {
+      name: 'Recent requests (n)',
+    })
+    const maximum = screen.getByRole('spinbutton', {
+      name: 'Allowed expensive requests (k)',
+    })
+    const threshold = screen.getByRole('spinbutton', {
+      name: 'Single-request charge threshold (USD)',
+    })
+    expect(window).toHaveValue(10)
+    expect(maximum).toHaveValue(4)
+    expect(threshold).toHaveValue(1.5)
+    expect(
+      screen.getByText(
+        'Disable this key when more than 4 of its latest 10 requests each cost more than 1.5 USD.',
+        { exact: false }
+      )
+    ).toBeVisible()
+    fireEvent.click(monitor)
+    expect(monitor).not.toBeChecked()
+    expect(window).toBeDisabled()
+    expect(maximum).toBeDisabled()
+    expect(threshold).toBeDisabled()
+    fireEvent.click(monitor)
+    expect(threshold).toBeEnabled()
+    expect(threshold).toHaveValue(1.5)
+  })
+
+  test('submits edited monitoring limits and the disabled setting with unlimited quota', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'guarded key')
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: 'Recent requests (n)' }),
+      { target: { value: '20' } }
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Allowed expensive requests (k)',
+      }),
+      { target: { value: '2' } }
+    )
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Single-request charge threshold (USD)',
+      }),
+      { target: { value: '2.5' } }
+    )
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Abnormal charge monitoring' })
+    )
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      unlimited_quota: true,
+      charge_guard_disabled: true,
+      charge_guard_window: 20,
+      charge_guard_max: 2,
+      charge_guard_threshold: 1250000,
+    })
+  })
+
+  test('prevents saving an impossible expensive-request limit and marks the control invalid', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'invalid guard')
+    const maximum = screen.getByRole('spinbutton', {
+      name: 'Allowed expensive requests (k)',
+    })
+    fireEvent.change(maximum, { target: { value: '10' } })
+    fireEvent.click(findButton('Save changes', true))
+    expect(
+      await screen.findByText(
+        'Allowed expensive requests must be a whole number from 0 to n minus 1'
+      )
+    ).toBeVisible()
+    expect(maximum).toHaveAttribute('aria-invalid', 'true')
+    expect(payloads).toHaveLength(0)
+  })
+})
+
 describe('API keys mutate drawer Auto group integration', () => {
   test('supports keyboard mode selection and exposes its selected state', async () => {
     installApiFixtures([])

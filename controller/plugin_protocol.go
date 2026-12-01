@@ -499,6 +499,11 @@ func streamTaskPluginProtocol(
 		}
 		previousStatus := lastStatus
 		lastStatus = string(task.Status)
+		if guardErr := checkTaskChargeGuardError(c, task); guardErr != nil {
+			// The token-auth response wrapper replaces the pending terminal
+			// with a protocol error after the stream handlers have unwound.
+			return
+		}
 		if lastStatus != previousStatus {
 			logger.LogDebug(
 				c,
@@ -753,6 +758,10 @@ func waitTaskPluginProtocol(
 			)
 		}
 		if !loadOverloaded && (task.Status == model.TaskStatusSuccess || task.Status == model.TaskStatusFailure) {
+			if guardErr := checkTaskChargeGuardError(c, task); guardErr != nil {
+				respondPluginProtocolError(c, guardErr.StatusCode, string(guardErr.GetErrorCode()), guardErr.Error())
+				return
+			}
 			if task.Status == model.TaskStatusFailure {
 				writeTaskPluginProtocolFailureResponse(c, machine, string(task.Status))
 				return

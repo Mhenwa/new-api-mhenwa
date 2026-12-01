@@ -515,6 +515,86 @@ func TestServeTaskPluginProtocolStreamsPinnedGenerationWithHostFraming(t *testin
 	assert.NotContains(t, recorder.Body.String(), "new-generation")
 }
 
+func TestTaskProtocolChargeGuardTerminalBeforeMonitoringFailsClosed(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			database := setupTokenControllerTestDB(t)
+			token := &model.Token{UserId: 71, Key: "task-guard-finalization-gap", Status: common.TokenStatusEnabled}
+			require.NoError(t, database.Create(token).Error)
+			pinned := compilePluginProtocolTestEndpoint(t, "charge-gap", `
+				export const protocols = {openai_responses: {
+					renderEvents: function(){return {events:[{type:"output",data:"premature-success"}],done:true};},
+					renderFinal: function(){return {output:"premature-success"};}
+				}};
+			`)
+			c, recorder := newPluginProtocolTestContext(stream, stream)
+			c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+			finish := service.BeginTokenChargeGuardResponse(c)
+			deps := pluginProtocolTestDeps()
+			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+				return pluginProtocolTestOutcome(info, pinned.Plugin.Meta.Key, "task_gap", nil), nil
+			}
+			// This is the durable state visible after the terminal status CAS,
+			// while the winning finalizer is still settling/recording its charge.
+			deps.loadTask = func(context.Context, int, constant.TaskPlatform, string) (*model.Task, bool, error) {
+				return &model.Task{TaskID: "task_gap", Platform: constant.TaskPlatform(pinned.Plugin.Meta.Key), UserId: 71,
+					Status: model.TaskStatusSuccess, Quota: 300,
+					PrivateData: model.TaskPrivateData{TokenId: token.Id, ChargeGuardEpoch: common.GetPointer(token.ChargeGuardEpoch)}}, true, nil
+			}
+			serveTaskPluginProtocol(c, pinned, deps)
+			finish()
+			assert.Contains(t, recorder.Body.String(), "charge_monitor_unavailable")
+			assert.NotContains(t, recorder.Body.String(), "premature-success")
+			assert.NotContains(t, recorder.Body.String(), "response.completed")
+			if !stream {
+				assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
+			}
+		})
+	}
+}
+
+func TestTaskProtocolChargeGuardReplacesFinalSyncAndStreamReplies(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
+			database := setupTokenControllerTestDB(t)
+			token := &model.Token{UserId: 71, Key: "responses-task-charge-guard", Status: common.TokenStatusEnabled,
+				ChargeGuardWindow: 10, ChargeGuardMax: 0, ChargeGuardThreshold: 100}
+			require.NoError(t, database.Create(token).Error)
+			pinned := compilePluginProtocolTestEndpoint(t, "charge-monitor", `
+				export const protocols = {openai_responses: {
+					renderEvents: function(){return {events:[{type:"output",data:"must-not-reach-client"}],done:true};},
+					renderFinal: function(){return {output:"must-not-reach-client"};}
+				}};
+			`)
+			c, recorder := newPluginProtocolTestContext(stream, stream)
+			c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+			finish := service.BeginTokenChargeGuardResponse(c)
+			deps := pluginProtocolTestDeps()
+			deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+				return pluginProtocolTestOutcome(info, pinned.Plugin.Meta.Key, "task_guard", nil), nil
+			}
+			deps.loadTask = func(context.Context, int, constant.TaskPlatform, string) (*model.Task, bool, error) {
+				task := &model.Task{TaskID: "task_guard", Platform: constant.TaskPlatform(pinned.Plugin.Meta.Key), UserId: 71, Status: model.TaskStatusSuccess, Quota: 300,
+					PrivateData: model.TaskPrivateData{TokenId: token.Id, ChargeGuardEpoch: common.GetPointer(token.ChargeGuardEpoch)}}
+				_, err := model.RecordTokenCharge(token.Id, token.ChargeGuardEpoch, "task:"+task.TaskID, task.Quota)
+				task.PrivateData.ChargeGuardRecorded = err == nil
+				return task, true, err
+			}
+			serveTaskPluginProtocol(c, pinned, deps)
+			finish()
+			assert.Contains(t, recorder.Body.String(), "abnormal_charge_detected")
+			assert.Contains(t, recorder.Body.String(), "异常扣费监测")
+			assert.NotContains(t, recorder.Body.String(), "must-not-reach-client")
+			assert.NotContains(t, recorder.Body.String(), "response.completed")
+			if stream {
+				assert.Contains(t, recorder.Body.String(), "event: error")
+			} else {
+				assert.Equal(t, http.StatusForbidden, recorder.Code)
+			}
+		})
+	}
+}
+
 func TestServeTaskPluginProtocolStreamMissingRenderEventsUsesFailureEnvelope(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -2080,6 +2160,64 @@ func TestServeTaskPluginImageProtocolWaitsForAsynchronousTask(t *testing.T) {
 			assert.NotContains(t, errorBody["message"], "private.example.com")
 		})
 	}
+}
+
+func TestImageProtocolChargeGuardTerminalBeforeMonitoringFailsClosed(t *testing.T) {
+	database := setupTokenControllerTestDB(t)
+	token := &model.Token{UserId: 71, Key: "image-guard-finalization-gap", Status: common.TokenStatusEnabled}
+	require.NoError(t, database.Create(token).Error)
+	pinned := imageProtocolTestEndpoint(t)
+	c, recorder := newImageProtocolTestContext("b64_json")
+	c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+	deps := pluginProtocolTestDeps()
+	deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+		outcome := imageProtocolTestOutcome(info, model.TaskStatusSuccess)
+		outcome.Task.PrivateData.TokenId = token.Id
+		outcome.Task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+		return outcome, nil
+	}
+	deps.downloadImage = func(string) (string, string, error) {
+		t.Error("a result whose final charge is not monitored must not be downloaded")
+		return "", "", nil
+	}
+	serveTaskPluginImageProtocol(c, pinned, deps)
+	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code, recorder.Body.String())
+	assert.Contains(t, recorder.Body.String(), "charge_monitor_unavailable")
+}
+
+func TestImageProtocolChargeGuardReturnsErrorAfterAsynchronousCompletion(t *testing.T) {
+	database := setupTokenControllerTestDB(t)
+	token := &model.Token{UserId: 71, Key: "image-protocol-charge-guard", Status: common.TokenStatusEnabled,
+		ChargeGuardWindow: 10, ChargeGuardMax: 0, ChargeGuardThreshold: 100}
+	require.NoError(t, database.Create(token).Error)
+	pinned := imageProtocolTestEndpoint(t)
+	c, recorder := newImageProtocolTestContext("b64_json")
+	c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+	deps := pluginProtocolTestDeps()
+	deps.imagePollInterval = time.Millisecond
+	deps.submit = func(_ *gin.Context, info *relaycommon.RelayInfo) (*taskSubmissionOutcome, *dto.TaskError) {
+		outcome := imageProtocolTestOutcome(info, model.TaskStatusSubmitted)
+		outcome.Task.PrivateData.TokenId = token.Id
+		outcome.Task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+		return outcome, nil
+	}
+	deps.pollTask = func(_ context.Context, task *model.Task) error {
+		task.Status, task.Quota = model.TaskStatusSuccess, 300
+		task.SetData(map[string]any{"images": []string{"https://cdn.example/should-not-be-delivered.png"}})
+		_, err := model.RecordTokenCharge(token.Id, token.ChargeGuardEpoch, "task:"+task.TaskID, task.Quota)
+		task.PrivateData.ChargeGuardRecorded = err == nil
+		return err
+	}
+	deps.downloadImage = func(string) (string, string, error) {
+		t.Error("a blocked result must not be downloaded")
+		return "", "", nil
+	}
+	serveTaskPluginImageProtocol(c, pinned, deps)
+	assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	assert.Contains(t, recorder.Body.String(), "abnormal_charge_detected")
+	assert.Contains(t, recorder.Body.String(), "异常扣费监测")
+	assert.NotContains(t, recorder.Body.String(), "should-not-be-delivered")
+	assert.NotNil(t, service.TokenChargeGuardError(c), "an async completion must reach the original waiting HTTP response")
 }
 
 // Submission failures use the OpenAI error envelope and surface a DashScope

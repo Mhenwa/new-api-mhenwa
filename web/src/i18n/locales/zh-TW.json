@@ -7970,6 +7970,20 @@
     "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "回應開始輸出後停止自動切組。有狀態的 WebSocket 工作階段和已受理的非同步工作不會重播。",
     "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "對於串流文字，中轉站收到的首段非空正文、思考內容或工具呼叫資料算作有效回應。回應標頭、心跳、初始狀態事件和空內容不計入。一個片段可能包含多個 token。",
     "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "對於非串流請求，需要讀取並處理完整回應後才能確認有效回應。生圖請求根據圖片相關事件或圖片結果判定。",
-    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "中轉站收到有效內容後即停止計時，即使回覆檢查可能延遲內容在用戶端的顯示。此設定限制開始輸出前的等待時間，不限制總生成時長。"
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "中轉站收到有效內容後即停止計時，即使回覆檢查可能延遲內容在用戶端的顯示。此設定限制開始輸出前的等待時間，不限制總生成時長。",
+    "Abnormal charge monitoring": "異常扣費監測",
+    "Automatically disable this key when repeated high charges are detected, including with unlimited quota.": "偵測到多次高額扣費時自動停用此金鑰，無限配額下同樣生效。",
+    "Abnormal charge monitoring settings": "異常扣費監測設定",
+    "Recent requests (n)": "最近請求次數（n）",
+    "Allowed expensive requests (k)": "允許高額扣費次數（k）",
+    "Single-request charge threshold ({{currency}})": "單次扣費閾值（{{currency}}）",
+    "Disable this key when more than {{k}} of its latest {{n}} requests each cost more than {{s}} {{currency}}.": "最近 {{n}} 次請求中，單次扣費大於 {{s}} {{currency}} 的次數超過 {{k}} 次時，停用此金鑰。",
+    "Charges equal to the threshold do not count. You can re-enable this key or turn monitoring off on the API keys page.": "等於閾值的扣費不計入異常次數。可在 API 金鑰頁面重新啟用金鑰或關閉監測。",
+    "Request window must be a whole number between 1 and 1000": "請求視窗必須是 1 至 1000 的整數",
+    "Allowed expensive requests must be a whole number from 0 to n minus 1": "允許高額扣費次數必須是 0 至 n 減 1 的整數",
+    "Charge threshold must convert to between 1 and 2147483647 quota units": "扣費閾值換算後必須介於 1 至 2147483647 額度單位之間",
+    "Charge monitoring window must be between 1 and 1000 requests": "扣費監測視窗必須介於 1 至 1000 次請求之間",
+    "Charge monitoring count must be non-negative and less than the request window": "扣費監測次數必須是非負數且小於請求視窗",
+    "Charge monitoring threshold is outside the valid quota range": "扣費監測閾值超出有效額度範圍"
   }
 }

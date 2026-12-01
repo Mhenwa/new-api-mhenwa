@@ -115,6 +115,12 @@ func serveTaskPluginImageProtocol(c *gin.Context, pinned pluginruntime.PinnedEnd
 			return
 		}
 	}
+	if guardErr := checkTaskChargeGuardError(c, task); guardErr != nil {
+		taskErr = service.TaskErrorFromAPIError(guardErr)
+		taskErr.LocalError, taskErr.NoRetry = true, true
+		respondTaskPluginImageError(c, taskErr)
+		return
+	}
 	if task.Status == model.TaskStatusFailure {
 		reason := strings.TrimSpace(task.FailReason)
 		if reason == "" {

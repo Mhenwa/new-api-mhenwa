@@ -59,6 +59,11 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 	if apiErr == nil {
 		return nil
 	}
+	if apiErr.GetErrorCode() == types.ErrorCode("abnormal_charge_detected") || apiErr.GetErrorCode() == types.ErrorCode("charge_monitor_unavailable") {
+		return apiErr
+	}
+	finishChargeGuard := service.BeginTokenChargeGuardFailureFinalization(c)
+	defer finishChargeGuard()
 	apiErr = service.NormalizeViolationFeeError(apiErr)
 	if info.Billing != nil {
 		info.Billing.Refund(c)

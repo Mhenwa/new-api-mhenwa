@@ -646,6 +646,78 @@ func TestTokenAllowUserQuotaQueryOnCreateAndUpdate(t *testing.T) {
 	}
 }
 
+func TestTokenChargeGuardAPIConfigurationAndReset(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	body := map[string]any{"name": "charge-monitor", "expired_time": -1, "unlimited_quota": true}
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", body, 1)
+	AddToken(ctx)
+	response := decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	var token model.Token
+	require.NoError(t, db.Where("name = ?", "charge-monitor").First(&token).Error)
+	assert.False(t, token.ChargeGuardDisabled)
+	assert.Equal(t, 10, token.ChargeGuardWindow)
+	assert.Equal(t, 4, token.ChargeGuardMax)
+	assert.Equal(t, 750000, token.ChargeGuardThreshold)
+	body["id"], body["charge_guard_window"], body["charge_guard_max"], body["charge_guard_threshold"] = token.Id, 3, 0, 100
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 1)
+	UpdateToken(ctx)
+	response = decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	snapshot, err := model.GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	tripped, err := model.RecordTokenCharge(token.Id, snapshot.Epoch, "trigger", 101)
+	require.NoError(t, err)
+	require.True(t, tripped)
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/?status_only=true", map[string]any{"id": token.Id, "status": common.TokenStatusEnabled}, 1)
+	UpdateToken(ctx)
+	response = decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	current, err := model.GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	assert.False(t, current.Tripped)
+	assert.Greater(t, current.Epoch, snapshot.Epoch)
+	assert.Equal(t, 0, current.Max, "zero is a configured count, not an omitted default")
+	delete(body, "charge_guard_window")
+	delete(body, "charge_guard_max")
+	delete(body, "charge_guard_threshold")
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 1)
+	UpdateToken(ctx)
+	response = decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	current, err = model.GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	assert.Equal(t, 3, current.Window)
+	assert.Equal(t, 0, current.Max)
+	assert.Equal(t, 100, current.Threshold)
+}
+
+func TestTokenChargeGuardAPIRejectsInvalidPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		fields map[string]any
+	}{
+		{"zero window", map[string]any{"charge_guard_window": 0}},
+		{"oversized window", map[string]any{"charge_guard_window": 1001}},
+		{"negative count", map[string]any{"charge_guard_max": -1}},
+		{"count equal window", map[string]any{"charge_guard_window": 4, "charge_guard_max": 4}},
+		{"zero threshold", map[string]any{"charge_guard_threshold": 0}},
+		{"huge threshold", map[string]any{"charge_guard_threshold": int64(common.MaxQuota) + 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := setupTokenControllerTestDB(t)
+			body := map[string]any{"name": "invalid-guard", "unlimited_quota": true, "expired_time": -1}
+			maps.Copy(body, tc.fields)
+			ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", body, 1)
+			AddToken(ctx)
+			assert.False(t, decodeAPIResponse(t, recorder).Success)
+			var count int64
+			require.NoError(t, db.Model(&model.Token{}).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}
+
 func TestGetTokenUsageFollowsTheUserQuotaSwitchAndIPWhitelist(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -1078,6 +1150,8 @@ func verifyAPITokenAudit(t *testing.T) {
 		{name: "normalized update", method: "PUT", path: "/", body: `{"id":$id,"name":"renamed","expired_time":-1,"remain_quota":200,"unlimited_quota":true,"group":"default","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"renamed","changed_fields":["name","remain_quota","group","cross_group_retry","auto_groups"]}`},
 		{name: "configuration values stay private", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":42,"remain_quota":100,"unlimited_quota":false,"model_limits_enabled":true,"model_limits":"private-model-configuration","allow_ips":"203.0.113.57","group":"auto","cross_group_retry":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["expired_time","unlimited_quota","model_limits_enabled","model_limits","allow_ips"]}`},
 		{name: "unchanged update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
+		{name: "explicit default charge monitoring is unchanged", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_disabled":false,"charge_guard_window":10,"charge_guard_max":4,"charge_guard_threshold":750000}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
+		{name: "charge monitoring configuration update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_disabled":true,"charge_guard_window":20,"charge_guard_max":2,"charge_guard_threshold":1250000}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["charge_guard_disabled","charge_guard_window","charge_guard_max","charge_guard_threshold"]}`},
 		{name: "user quota query update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","allow_user_quota_query":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["allow_user_quota_query"]}`},
 		{name: "successful response exceeds audit buffer", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","model_limits":"` + strings.Repeat("m", 64*1024-128) + `"}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["model_limits"]}`},
 		{name: "update storage failure", method: "PUT", path: "/", body: `{"id":$id,"name":"failed-rename","unlimited_quota":true}`, action: "token.update", params: `{"id":$id,"name":"owned"}`, failWrite: true},

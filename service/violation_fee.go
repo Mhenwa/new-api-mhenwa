@@ -122,7 +122,11 @@ func ChargeViolationFeeIfNeeded(ctx *gin.Context, relayInfo *relaycommon.RelayIn
 		return false
 	}
 
-	if err := PostConsumeQuota(relayInfo, feeQuota, 0, true); err != nil {
+	result, err := postConsumeQuotaWithResult(relayInfo, feeQuota, 0, true)
+	if result.FundingApplied {
+		recordTokenChargeGuardAdditionalFee(ctx, feeQuota)
+	}
+	if err != nil {
 		logger.LogError(ctx, common.LogText("failed to charge violation fee: %s", err.Error()))
 		return false
 	}

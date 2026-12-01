@@ -148,8 +148,16 @@ func PreWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usag
 		return 0, fmt.Errorf("token quota is not enough, token remain quota: %s, need quota: %s", logger.FormatQuota(token.RemainQuota), logger.FormatQuota(quota))
 	}
 
-	err = PostConsumeQuota(relayInfo, quota, 0, false)
+	result, err := postConsumeQuotaWithResult(relayInfo, quota, 0, false)
+	if result.FundingApplied && ctx != nil {
+		// A Realtime API request is the whole WebSocket connection. Keep
+		// confirmed deductions until its real aggregate settlement finishes.
+		ctx.Set("token_charge_guard_realtime_quota", common.QuotaFromFloat(float64(ctx.GetInt("token_charge_guard_realtime_quota"))+float64(quota)))
+	}
 	if err != nil {
+		if result.FundingApplied {
+			return quota, err
+		}
 		return 0, err
 	}
 	logger.LogInfo(ctx, common.LogText("realtime streaming consume quota success, quota: %d", quota))

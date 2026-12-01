@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -13,6 +14,7 @@ import (
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"gorm.io/gorm"
 )
 
 type TaskStatus string
@@ -122,6 +124,10 @@ type TaskPrivateData struct {
 	TokenId        int                 `json:"token_id,omitempty"`        // 令牌 ID，用于令牌额度退款
 	NodeName       string              `json:"node_name,omitempty"`       // 发起任务的节点名，轮询结算阶段据此归属日志而非最后查询节点
 	BillingContext *TaskBillingContext `json:"billing_context,omitempty"` // 计费参数快照（用于轮询阶段重新计算）
+	// A pointer distinguishes pre-monitor tasks from the initial epoch (zero).
+	// The originating epoch prevents old completions from affecting a reset key.
+	ChargeGuardEpoch    *int64 `json:"charge_guard_epoch,omitempty"`
+	ChargeGuardRecorded bool   `json:"charge_guard_recorded,omitempty"`
 	// ResponsesBackground records that the openai_responses create request
 	// asked for background:true. Every task is durable and survives client
 	// disconnect regardless; this only echoes the protocol-level request
@@ -243,7 +249,7 @@ func (p TaskPrivateData) Value() (driver.Value, error) {
 	}
 	if p.Key == "" && p.UpstreamTaskID == "" && p.ResultURL == "" &&
 		p.Execution == nil && p.BillingSource == "" && p.SubscriptionId == 0 &&
-		p.TokenId == 0 && p.NodeName == "" && p.BillingContext == nil &&
+		p.TokenId == 0 && p.ChargeGuardEpoch == nil && !p.ChargeGuardRecorded && p.NodeName == "" && p.BillingContext == nil &&
 		!p.ResponsesBackground && len(p.PluginState) == 0 && p.PollFailures == 0 &&
 		!p.ResultDiscarded && p.RequestPlugins == nil {
 		return nil, nil
@@ -577,6 +583,37 @@ func (Task *Task) Update() error {
 
 func (t *Task) UpdateQuota() error {
 	return DB.Model(t).Update("quota", t.Quota).Error
+}
+
+// MarkChargeGuardRecorded publishes completion only after the final charge has
+// reached the key's monitor. Merge into the latest private state under the row
+// lock rather than saving the finalizer's earlier snapshot over newer metadata.
+func (t *Task) MarkChargeGuardRecorded(ctx context.Context) error {
+	if t.PrivateData.ChargeGuardEpoch == nil || t.PrivateData.ChargeGuardRecorded {
+		return nil
+	}
+	if t.ID == 0 {
+		return fmt.Errorf("cannot mark charge monitoring for an unpersisted task")
+	}
+	err := DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current Task
+		if err := lockForUpdate(tx).Select("id", "status", "private_data").Where("id = ? AND task_id = ?", t.ID, t.TaskID).First(&current).Error; err != nil {
+			return err
+		}
+		if (current.Status != TaskStatusSuccess && current.Status != TaskStatusFailure) ||
+			current.PrivateData.ChargeGuardEpoch == nil || *current.PrivateData.ChargeGuardEpoch != *t.PrivateData.ChargeGuardEpoch {
+			return fmt.Errorf("task charge monitoring completion does not match its final state")
+		}
+		if current.PrivateData.ChargeGuardRecorded {
+			return nil
+		}
+		current.PrivateData.ChargeGuardRecorded = true
+		return tx.Model(&Task{}).Where("id = ?", t.ID).Update("private_data", current.PrivateData).Error
+	})
+	if err == nil {
+		t.PrivateData.ChargeGuardRecorded = true
+	}
+	return err
 }
 
 // UpdateWithStatus performs a conditional UPDATE guarded by fromStatus (CAS).

@@ -114,6 +114,15 @@ type Token struct {
 	AutoGroups               string         `json:"-" gorm:"type:text"`
 	AutoGroupTimeoutSeconds  int            `json:"auto_group_timeout_seconds" gorm:"default:0"`
 	AutoGroupAffinitySeconds int            `json:"auto_group_affinity_seconds" gorm:"default:0"`
+	ChargeGuardDisabled      bool           `json:"charge_guard_disabled" gorm:"default:false"`
+	ChargeGuardWindow        int            `json:"charge_guard_window" gorm:"default:0"`
+	ChargeGuardMax           int            `json:"charge_guard_max" gorm:"default:0"`
+	ChargeGuardThreshold     int            `json:"charge_guard_threshold" gorm:"default:0"`
+	ChargeGuardTripped       bool           `json:"charge_guard_tripped" gorm:"default:false"`
+	ChargeGuardEpoch         int64          `json:"-" gorm:"default:0"`
+	ChargeGuardState         string         `json:"-" gorm:"type:text"`
+	ChargeGuardReset         bool           `json:"-" gorm:"-"`
+	ChargeGuardStatusOnly    bool           `json:"-" gorm:"-"`
 	DeletedAt                gorm.DeletedAt `gorm:"index"`
 	// 允许用此令牌查询所属用户的额度；新建令牌默认开启，已有令牌升级后保持关闭
 	AllowUserQuotaQuery bool   `json:"allow_user_quota_query"`
@@ -330,6 +339,19 @@ func ValidateUserToken(key string) (token *Token, err error) {
 	}
 	token, err = GetTokenByKey(key, false)
 	if err == nil {
+		guard, guardErr := GetTokenChargeGuard(token.Id)
+		if guardErr != nil {
+			if errors.Is(guardErr, gorm.ErrRecordNotFound) {
+				return nil, ErrTokenInvalid
+			}
+			return nil, fmt.Errorf("%w: failed to check token charge monitoring", ErrDatabase)
+		}
+		token.Status = guard.Status
+		token.ChargeGuardEpoch, token.ChargeGuardDisabled, token.ChargeGuardTripped = guard.Epoch, guard.Disabled, guard.Tripped
+		token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = guard.Window, guard.Max, guard.Threshold
+		if guard.Tripped {
+			return token, ErrTokenChargeGuard
+		}
 		if token.Status == common.TokenStatusExhausted ||
 			token.Status == common.TokenStatusExpired ||
 			token.Status != common.TokenStatusEnabled {
@@ -394,7 +416,7 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		// Don't return error - fall through to DB
 	}
 	token = &Token{}
-	if err = DB.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
+	if err = DB.Where(map[string]any{"key": key}).First(token).Error; err != nil {
 		return nil, err
 	}
 	if common.RedisEnabled {
@@ -416,21 +438,20 @@ func (token *Token) Insert() error {
 // Update Make sure your token's fields is completed, because this will update non-zero values
 func (token *Token) Update() (err error) {
 	// 写库前失效缓存并设置 fence，防止并发读者把过期快照重新写回缓存。
-	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+	if cacheErr := invalidateTokenMetadataForMutation(token.Key); cacheErr != nil {
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
-	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
-		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups",
-		"auto_group_timeout_seconds", "auto_group_affinity_seconds",
-		"allow_user_quota_query").Updates(token).Error
+	return updateTokenWithChargeGuard(token)
 }
 
 func (token *Token) SelectUpdate() (err error) {
-	if cacheErr := invalidateTokenCacheForMutation(token.Key); cacheErr != nil {
+	if cacheErr := invalidateTokenMetadataForMutation(token.Key); cacheErr != nil {
 		common.SysLog(common.LogText("failed to invalidate token cache before status update: %s", cacheErr.Error()))
 	}
 	// This can update zero values
-	return DB.Model(token).Select("accessed_time", "status").Updates(token).Error
+	// A concurrent charge trip is terminal until an explicit management reset;
+	// an older expiry/exhaustion observation must not overwrite that reason.
+	return DB.Model(token).Where("charge_guard_tripped = ?", false).Select("accessed_time", "status").Updates(token).Error
 }
 
 func (token *Token) Delete() (err error) {

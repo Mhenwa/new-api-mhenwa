@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -28,17 +29,22 @@ import (
 // BillingSession 封装单次请求的预扣费/结算/退款生命周期。
 // 实现 relaycommon.BillingSettler 接口。
 type BillingSession struct {
-	relayInfo        *relaycommon.RelayInfo
-	funding          FundingSource
-	preConsumedQuota int    // 实际预扣额度（信任用户可能为 0）
-	tokenConsumed    int    // 令牌额度实际扣减量
-	extraReserved    int    // 发送前补充预扣的额度（订阅退款时需要单独回滚）
-	trusted          bool   // 是否命中信任额度旁路
-	fundingSettled   bool   // funding.Settle 已成功，资金来源已提交
-	settled          bool   // Settle 全部完成（资金 + 令牌）
-	refunded         bool   // Refund 已调用
-	lang             string // 请求声明的语言，为空表示未声明
-	mu               sync.Mutex
+	relayInfo           *relaycommon.RelayInfo
+	funding             FundingSource
+	preConsumedQuota    int  // 实际预扣额度（信任用户可能为 0）
+	tokenConsumed       int  // 令牌额度实际扣减量
+	extraReserved       int  // 发送前补充预扣的额度（订阅退款时需要单独回滚）
+	trusted             bool // 是否命中信任额度旁路
+	fundingSettled      bool // funding.Settle 已成功，资金来源已提交
+	settled             bool // Settle 全部完成（资金 + 令牌）
+	refunded            bool // Refund 已调用
+	committedQuota      int  // 确认已结算或完成退款后的实际资金扣减
+	chargeKnown         bool // 预扣费本身不代表最终扣费
+	refundDone          chan struct{}
+	refundGuardRecorded bool
+	refundGuardError    *types.NewAPIError
+	lang                string // 请求声明的语言，为空表示未声明
+	mu                  sync.Mutex
 }
 
 // Settle 根据实际消耗额度进行结算。
@@ -52,6 +58,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 	}
 	delta := actualQuota - s.preConsumedQuota
 	if delta == 0 {
+		s.committedQuota, s.chargeKnown = actualQuota, true
 		s.settled = true
 		return nil
 	}
@@ -61,6 +68,7 @@ func (s *BillingSession) Settle(actualQuota int) error {
 			return err
 		}
 		s.fundingSettled = true
+		s.committedQuota, s.chargeKnown = actualQuota, true
 	}
 	// 2) 调整令牌额度
 	var tokenErr error
@@ -92,6 +100,7 @@ func (s *BillingSession) Refund(c *gin.Context) {
 		return
 	}
 	s.refunded = true
+	s.refundDone = make(chan struct{})
 	s.mu.Unlock()
 
 	logger.LogInfo(c, common.LogText("user %d request failed, refunding the pre-consumed quota (token_quota=%s, funding=%s)",
@@ -108,15 +117,30 @@ func (s *BillingSession) Refund(c *gin.Context) {
 	extraReserved := s.extraReserved
 	subscriptionId := s.relayInfo.SubscriptionId
 	funding := s.funding
+	preConsumedQuota := s.preConsumedQuota
+	var guardContext *gin.Context
+	var guardInfo *relaycommon.RelayInfo
+	if c != nil && c.GetBool("token_charge_guard_upstream_attempted") && !s.relayInfo.ForcePreConsume && s.relayInfo.RelayFormat != types.RelayFormatOpenAIRealtime {
+		requestID := tokenChargeGuardRequestID(c, s.relayInfo)
+		guardContext = c.Copy()
+		guardInfo = &relaycommon.RelayInfo{TokenId: s.relayInfo.TokenId, UserId: s.relayInfo.UserId, RequestId: requestID,
+			IsPlayground: s.relayInfo.IsPlayground, IsChannelTest: s.relayInfo.IsChannelTest}
+	}
 
 	gopool.Go(func() {
+		remaining := 0
 		// 1) 退还资金来源
 		if err := funding.Refund(); err != nil {
 			common.SysLog(common.LogText("error refunding billing source: %s", err.Error()))
+			remaining = preConsumedQuota
+			if funding.Source() == BillingSourceSubscription {
+				remaining -= extraReserved
+			}
 		}
 		if extraReserved > 0 && funding.Source() == BillingSourceSubscription && subscriptionId > 0 {
 			if err := model.PostConsumeUserSubscriptionDelta(subscriptionId, -int64(extraReserved)); err != nil {
 				common.SysLog(common.LogText("error refunding subscription extra reserved quota: %s", err.Error()))
+				remaining += extraReserved
 			}
 		}
 		// 2) 退还令牌额度
@@ -125,7 +149,41 @@ func (s *BillingSession) Refund(c *gin.Context) {
 				common.SysLog(common.LogText("error refunding token quota: %s", err.Error()))
 			}
 		}
+		// The copied context and compact identity outlive Gin's request pool.
+		// A failed funding refund leaves the corresponding reservation paid;
+		// a token-counter refund alone cannot turn that into a free request.
+		var guardError *types.NewAPIError
+		if guardContext != nil {
+			guardError = RecordTokenChargeGuard(guardContext, guardInfo, tokenChargeGuardFinalAmount(guardContext, remaining))
+		}
+		s.mu.Lock()
+		s.committedQuota, s.chargeKnown = remaining, true
+		s.refundGuardRecorded, s.refundGuardError = guardContext != nil, guardError
+		close(s.refundDone)
+		s.mu.Unlock()
 	})
+}
+
+// CommittedCharge reports only confirmed final funding outcomes, including a
+// successfully funded settlement whose separate token adjustment failed.
+func (s *BillingSession) CommittedCharge() (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.committedQuota, s.chargeKnown
+}
+
+func (s *BillingSession) waitForCommittedCharge(ctx context.Context) (int, bool) {
+	s.mu.Lock()
+	done := s.refundDone
+	s.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return 0, false
+		}
+	}
+	return s.CommittedCharge()
 }
 
 // NeedsRefund 返回是否存在需要退还的预扣状态。

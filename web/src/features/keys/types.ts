@@ -30,6 +30,11 @@ export const apiKeySchema = z.object({
   remain_quota: z.number(),
   used_quota: z.number(),
   unlimited_quota: z.boolean(),
+  charge_guard_disabled: z.boolean().optional(),
+  charge_guard_window: z.number().optional(),
+  charge_guard_max: z.number().optional(),
+  charge_guard_threshold: z.number().optional(),
+  charge_guard_tripped: z.boolean().optional(),
   expired_time: z.number(), // -1 for never expires
   created_time: z.number(),
   accessed_time: z.number(),
@@ -91,6 +96,10 @@ export interface ApiKeyFormData {
   remain_quota: number
   expired_time: number
   unlimited_quota: boolean
+  charge_guard_disabled: boolean
+  charge_guard_window: number
+  charge_guard_max: number
+  charge_guard_threshold: number
   model_limits_enabled: boolean
   model_limits: string
   allow_ips: string

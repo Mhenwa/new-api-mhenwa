@@ -62,7 +62,33 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
-func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) (settlementErr error) {
+	committedQuota, committed := actualQuota, false
+	defer func() {
+		// Async submissions still have a provisional charge. Their durable
+		// task completion records the final amount after recalculation/refund.
+		if relayInfo == nil || relayInfo.ForcePreConsume {
+			return
+		}
+		if session, ok := relayInfo.Billing.(*BillingSession); ok {
+			committedQuota, committed = session.CommittedCharge()
+			if relayInfo.RelayFormat == types.RelayFormatOpenAIRealtime && !committed {
+				// PostWssConsumeQuota ends the connection without refunding an
+				// unsuccessful aggregate settle, so the reservation remains paid.
+				committedQuota = session.GetPreConsumedQuota()
+			}
+		}
+		if relayInfo.RelayFormat == types.RelayFormatOpenAIRealtime {
+			if ctx != nil {
+				committedQuota = common.QuotaFromFloat(float64(committedQuota) + float64(ctx.GetInt("token_charge_guard_realtime_quota")))
+			}
+			RecordTokenChargeGuard(ctx, relayInfo, committedQuota)
+			return
+		}
+		if settlementErr == nil || committed {
+			RecordTokenChargeGuard(ctx, relayInfo, committedQuota)
+		}
+	}()
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
 		delta := actualQuota - preConsumed
@@ -103,7 +129,12 @@ func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuo
 	// 回退：无 BillingSession 时使用旧路径
 	quotaDelta := actualQuota - relayInfo.FinalPreConsumedQuota
 	if quotaDelta != 0 {
-		return PostConsumeQuota(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)
+		result, err := postConsumeQuotaWithResult(relayInfo, quotaDelta, relayInfo.FinalPreConsumedQuota, true)
+		committed = result.FundingApplied
+		if relayInfo.RelayFormat == types.RelayFormatOpenAIRealtime && !committed {
+			committedQuota = relayInfo.FinalPreConsumedQuota
+		}
+		return err
 	}
 	return nil
 }

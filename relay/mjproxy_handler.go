@@ -118,6 +118,13 @@ func RelayMidjourneyNotify(c *gin.Context) *dto.MidjourneyResponse {
 			Result:      "",
 		}
 	}
+	if midjourneyTask.ChargeGuardEpoch != nil && !midjourneyTask.ChargeGuardBillingReady {
+		return service.MidjourneyErrorWrapper(constant.MjRequestError, "charge_monitor_unavailable")
+	}
+	if midjourneyTask.ChargeGuardEpoch != nil && (midjourneyTask.Status == "SUCCESS" || midjourneyTask.Status == "FAILURE" || midjourneyTask.Progress == "100%") {
+		return nil
+	}
+	previousStatus := midjourneyTask.Status
 	midjourneyTask.Progress = midjRequest.Progress
 	midjourneyTask.PromptEn = midjRequest.PromptEn
 	midjourneyTask.State = midjRequest.State
@@ -130,11 +137,29 @@ func RelayMidjourneyNotify(c *gin.Context) *dto.MidjourneyResponse {
 	midjourneyTask.VideoUrls = string(videoUrlsStr)
 	midjourneyTask.Status = midjRequest.Status
 	midjourneyTask.FailReason = midjRequest.FailReason
-	err = midjourneyTask.Update()
+	if midjourneyTask.ChargeGuardEpoch != nil && midjourneyTask.FailReason != "" {
+		midjourneyTask.Status, midjourneyTask.Progress = "FAILURE", "100%"
+	}
+	won := true
+	if midjourneyTask.ChargeGuardEpoch == nil {
+		err = midjourneyTask.Update()
+	} else {
+		won, err = midjourneyTask.UpdateWithStatus(previousStatus)
+	}
 	if err != nil {
 		return &dto.MidjourneyResponse{
 			Code:        4,
 			Description: "update_midjourney_task_failed",
+		}
+	}
+	if won {
+		if midjourneyTask.ChargeGuardEpoch != nil && midjourneyTask.Status == "FAILURE" && midjourneyTask.Quota != 0 {
+			service.RefundMidjourneyQuota(c.Request.Context(), midjourneyTask, "Composition failed")
+		}
+		if midjourneyTask.Status == "SUCCESS" || midjourneyTask.Status == "FAILURE" || midjourneyTask.Progress == "100%" {
+			if err := service.FinalizeMidjourneyChargeGuard(c.Request.Context(), midjourneyTask); err != nil {
+				return service.MidjourneyErrorWrapper(constant.MjRequestError, "charge_monitor_unavailable")
+			}
 		}
 	}
 
@@ -263,6 +288,7 @@ func RelaySwapFace(c *gin.Context, info *relaycommon.RelayInfo) *dto.MidjourneyR
 	if billingErr != nil {
 		common.SysLog(common.LogText("error consuming Midjourney quota: %s", billingErr.Error()))
 	}
+	service.PrepareMidjourneyChargeGuard(c, midjourneyTask, info)
 	err = midjourneyTask.Insert()
 	if err != nil {
 		return service.MidjourneyErrorWrapper(constant.MjRequestError, "insert_midjourney_task_failed")
@@ -356,6 +382,10 @@ func RelayMidjourneyTask(c *gin.Context, relayMode int) *dto.MidjourneyResponse 
 				Description: "task_no_found",
 			}
 		}
+		if guardError := service.CheckMidjourneyChargeGuard(c, originTask); guardError != nil {
+			c.JSON(guardError.StatusCode, gin.H{"error": guardError.ToOpenAIError()})
+			return nil
+		}
 		midjourneyTask := coverMidjourneyTaskDto(c, originTask)
 		respBody, err = common.Marshal(midjourneyTask)
 		if err != nil {
@@ -379,6 +409,10 @@ func RelayMidjourneyTask(c *gin.Context, relayMode int) *dto.MidjourneyResponse 
 		if len(condition.IDs) != 0 {
 			originTasks := model.GetByMJIds(userId, condition.IDs)
 			for _, originTask := range originTasks {
+				if guardError := service.CheckMidjourneyChargeGuard(c, originTask); guardError != nil {
+					c.JSON(guardError.StatusCode, gin.H{"error": guardError.ToOpenAIError()})
+					return nil
+				}
 				midjourneyTask := coverMidjourneyTaskDto(c, originTask)
 				tasks = append(tasks, midjourneyTask)
 			}
@@ -638,6 +672,7 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 	if billingErr != nil {
 		common.SysLog(common.LogText("error consuming Midjourney quota: %s", billingErr.Error()))
 	}
+	service.PrepareMidjourneyChargeGuard(c, midjourneyTask, relayInfo)
 	err = midjourneyTask.Insert()
 	if err != nil {
 		return &dto.MidjourneyResponse{
@@ -677,6 +712,15 @@ func RelayMidjourneySubmit(c *gin.Context, relayInfo *relaycommon.RelayInfo) *dt
 		model.UpdateChannelUsedQuota(billingChannelId, midjourneyTask.Quota)
 	}
 
+	if midjourneyTask.Status == "SUCCESS" || midjourneyTask.Status == "FAILURE" || midjourneyTask.Progress == "100%" {
+		if err := service.FinalizeMidjourneyChargeGuard(c.Request.Context(), midjourneyTask); err != nil {
+			return service.MidjourneyErrorWrapper(constant.MjRequestError, "charge_monitor_unavailable")
+		}
+		if guardError := service.CheckMidjourneyChargeGuard(c, midjourneyTask); guardError != nil {
+			c.JSON(guardError.StatusCode, gin.H{"error": guardError.ToOpenAIError()})
+			return nil
+		}
+	}
 	if midjResponse.Code == 22 { //22-排队中，说明任务已存在
 		//修改返回值
 		newBody := strings.Replace(string(responseBody), `"code":22`, `"code":1`, -1)

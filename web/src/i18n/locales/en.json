@@ -7971,6 +7971,20 @@
     "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.",
     "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.",
     "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.",
-    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time."
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.",
+    "Abnormal charge monitoring": "Abnormal charge monitoring",
+    "Automatically disable this key when repeated high charges are detected, including with unlimited quota.": "Automatically disable this key when repeated high charges are detected, including with unlimited quota.",
+    "Abnormal charge monitoring settings": "Abnormal charge monitoring settings",
+    "Recent requests (n)": "Recent requests (n)",
+    "Allowed expensive requests (k)": "Allowed expensive requests (k)",
+    "Single-request charge threshold ({{currency}})": "Single-request charge threshold ({{currency}})",
+    "Disable this key when more than {{k}} of its latest {{n}} requests each cost more than {{s}} {{currency}}.": "Disable this key when more than {{k}} of its latest {{n}} requests each cost more than {{s}} {{currency}}.",
+    "Charges equal to the threshold do not count. You can re-enable this key or turn monitoring off on the API keys page.": "Charges equal to the threshold do not count. You can re-enable this key or turn monitoring off on the API keys page.",
+    "Request window must be a whole number between 1 and 1000": "Request window must be a whole number between 1 and 1000",
+    "Allowed expensive requests must be a whole number from 0 to n minus 1": "Allowed expensive requests must be a whole number from 0 to n minus 1",
+    "Charge threshold must convert to between 1 and 2147483647 quota units": "Charge threshold must convert to between 1 and 2147483647 quota units",
+    "Charge monitoring window must be between 1 and 1000 requests": "Charge monitoring window must be between 1 and 1000 requests",
+    "Charge monitoring count must be non-negative and less than the request window": "Charge monitoring count must be non-negative and less than the request window",
+    "Charge monitoring threshold is outside the valid quota range": "Charge monitoring threshold is outside the valid quota range"
   }
 }

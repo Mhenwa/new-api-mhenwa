@@ -7970,6 +7970,20 @@
     "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "応答の出力開始後は自動切り替えを停止します。状態を保持する WebSocket セッションと、受け付け済みの非同期タスクは再実行しません。",
     "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "ストリーミングテキストでは、このゲートウェイが最初に受信した空でない本文、思考内容、またはツール呼び出しデータを有効な応答とみなします。応答ヘッダー、ハートビート、初期状態イベント、空の内容は含みません。1 つのチャンクに複数のトークンが含まれることがあります。",
     "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "非ストリーミングのリクエストでは、応答全体の読み取りと処理が必要です。画像リクエストは画像関連のイベントまたは結果に基づいて判定します。",
-    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "応答チェックによりクライアントへの表示が遅れる場合でも、ゲートウェイが有効な内容を受信した時点で計時を停止します。この設定は出力開始前の待ち時間を制限し、生成全体の時間は制限しません。"
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "応答チェックによりクライアントへの表示が遅れる場合でも、ゲートウェイが有効な内容を受信した時点で計時を停止します。この設定は出力開始前の待ち時間を制限し、生成全体の時間は制限しません。",
+    "Abnormal charge monitoring": "異常課金の監視",
+    "Automatically disable this key when repeated high charges are detected, including with unlimited quota.": "高額な課金が繰り返された場合、このキーを自動的に無効化します。無制限クォータでも有効です。",
+    "Abnormal charge monitoring settings": "異常課金の監視設定",
+    "Recent requests (n)": "直近のリクエスト数（n）",
+    "Allowed expensive requests (k)": "高額課金を許容する回数（k）",
+    "Single-request charge threshold ({{currency}})": "リクエストごとの課金しきい値（{{currency}}）",
+    "Disable this key when more than {{k}} of its latest {{n}} requests each cost more than {{s}} {{currency}}.": "直近 {{n}} 件のリクエストで、課金額が {{s}} {{currency}} を超える回数が {{k}} 回を超えた場合、このキーを無効化します。",
+    "Charges equal to the threshold do not count. You can re-enable this key or turn monitoring off on the API keys page.": "しきい値と同額の課金は数えません。API キーのページでキーを再度有効にするか、監視を無効にできます。",
+    "Request window must be a whole number between 1 and 1000": "リクエスト数は 1～1000 の整数にしてください",
+    "Allowed expensive requests must be a whole number from 0 to n minus 1": "許容回数は 0～n−1 の整数にしてください",
+    "Charge threshold must convert to between 1 and 2147483647 quota units": "課金しきい値は換算後に 1～2147483647 クォータ単位の範囲にしてください",
+    "Charge monitoring window must be between 1 and 1000 requests": "課金監視の対象は 1～1000 件のリクエストにしてください",
+    "Charge monitoring count must be non-negative and less than the request window": "課金監視の許容回数は 0 以上かつ対象リクエスト数未満にしてください",
+    "Charge monitoring threshold is outside the valid quota range": "課金監視のしきい値が有効なクォータ範囲外です"
   }
 }

@@ -955,4 +955,7 @@ export const STATIC_I18N_KEYS = [
   'Image playground API token preparation',
   'Prepare image playground API token',
   'Prepare image playground API token “{{name}}”',
+  'Charge monitoring window must be between 1 and 1000 requests',
+  'Charge monitoring count must be non-negative and less than the request window',
+  'Charge monitoring threshold is outside the valid quota range',
 ] as const

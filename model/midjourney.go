@@ -1,5 +1,13 @@
 package model
 
+import (
+	"errors"
+	"fmt"
+
+	"github.com/QuantumNous/new-api/common"
+	"gorm.io/gorm"
+)
+
 type Midjourney struct {
 	Id          int    `json:"id"`
 	Code        int    `json:"code"`
@@ -24,8 +32,46 @@ type Midjourney struct {
 	Buttons     string `json:"buttons"`
 	Properties  string `json:"properties"`
 
-	TokenId          int `json:"-" gorm:"default:0"`
-	BillingChannelId int `json:"-" gorm:"default:0"`
+	TokenId                 int    `json:"-" gorm:"default:0"`
+	BillingChannelId        int    `json:"-" gorm:"default:0"`
+	ChargeGuardEpoch        *int64 `json:"-"`
+	ChargeGuardTokenId      int    `json:"-" gorm:"default:0"`
+	ChargeGuardRecorded     bool   `json:"-"`
+	ChargeGuardBillingReady bool   `json:"-"`
+}
+
+// RecordFinalChargeGuard commits the completion marker with its token event.
+// Concurrent pollers must not resurrect an old request after window eviction.
+func (task *Midjourney) RecordFinalChargeGuard() error {
+	if task == nil || task.Id <= 0 {
+		return errors.New("Midjourney task must be persisted before charge monitoring")
+	}
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
+			if err := tx.Model(&Midjourney{}).Where("id = ?", task.Id).UpdateColumn("id", gorm.Expr("id")).Error; err != nil {
+				return err
+			}
+		}
+		var current Midjourney
+		if err := lockForUpdate(tx).First(&current, task.Id).Error; err != nil {
+			return err
+		}
+		if current.ChargeGuardRecorded || current.ChargeGuardEpoch == nil {
+			return nil
+		}
+		if !current.ChargeGuardBillingReady || (current.Status != "SUCCESS" && current.Status != "FAILURE" && current.Progress != "100%") ||
+			(current.Status == "FAILURE" && current.Quota != 0) {
+			return errors.New("Midjourney charge is not finalized")
+		}
+		if _, err := recordTokenCharge(tx, current.ChargeGuardTokenId, *current.ChargeGuardEpoch, fmt.Sprintf("midjourney:%d", current.Id), current.Quota); err != nil {
+			return err
+		}
+		return tx.Model(&Midjourney{}).Where("id = ?", current.Id).Update("charge_guard_recorded", true).Error
+	})
+	if err == nil {
+		task.ChargeGuardRecorded = true
+	}
+	return err
 }
 
 // TaskQueryParams 用于包含所有搜索条件的结构体，可以根据需求添加更多字段
@@ -97,7 +143,7 @@ func GetAllUnFinishTasks() []*Midjourney {
 	var tasks []*Midjourney
 	var err error
 	// get all tasks progress is not 100%
-	err = DB.Where("progress != ?", "100%").Find(&tasks).Error
+	err = DB.Where("progress != ? OR (charge_guard_epoch IS NOT NULL AND charge_guard_recorded = ? AND charge_guard_billing_ready = ?)", "100%", false, true).Find(&tasks).Error
 	if err != nil {
 		return nil
 	}
@@ -111,7 +157,7 @@ func GetAllUnFinishTasks() []*Midjourney {
 func HasUnfinishedMidjourneyTasks() bool {
 	var id int
 	err := DB.Model(&Midjourney{}).
-		Where("progress != ?", "100%").
+		Where("progress != ? OR (charge_guard_epoch IS NOT NULL AND charge_guard_recorded = ? AND charge_guard_billing_ready = ?)", "100%", false, true).
 		Limit(1).
 		Pluck("id", &id).Error
 	return err == nil && id != 0
@@ -175,7 +221,7 @@ func (midjourney *Midjourney) Update() error {
 
 func (midjourney *Midjourney) UpdateBillingState() error {
 	return DB.Model(midjourney).
-		Select("quota", "token_id", "billing_channel_id").
+		Select("quota", "token_id", "billing_channel_id", "charge_guard_billing_ready").
 		Updates(midjourney).Error
 }
 

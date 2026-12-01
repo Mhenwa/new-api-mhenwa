@@ -7970,6 +7970,20 @@
     "Automatic switching stops after output starts. Stateful WebSocket sessions and accepted asynchronous tasks are not replayed.": "Việc chuyển nhóm tự động dừng sau khi bắt đầu xuất phản hồi. Các phiên WebSocket có trạng thái và tác vụ bất đồng bộ đã được tiếp nhận sẽ không được thực hiện lại.",
     "For streaming text, the first non-empty text, reasoning content, or tool call data received by this gateway counts. Response headers, heartbeats, initial status events, and empty content do not count. A chunk may contain multiple tokens.": "Với văn bản truyền trực tiếp, phần văn bản, nội dung suy luận hoặc dữ liệu gọi công cụ không rỗng đầu tiên mà cổng này nhận được sẽ được tính. Tiêu đề phản hồi, tín hiệu duy trì kết nối, sự kiện trạng thái ban đầu và nội dung rỗng không được tính. Một đoạn có thể chứa nhiều token.",
     "For non-streaming requests, the complete response must be read and processed. Image requests are judged by image events or results.": "Với yêu cầu không truyền trực tiếp, cần đọc và xử lý toàn bộ phản hồi. Yêu cầu tạo ảnh được đánh giá dựa trên sự kiện liên quan đến ảnh hoặc kết quả ảnh.",
-    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Việc tính thời gian dừng khi cổng nhận được nội dung hợp lệ, ngay cả khi quá trình kiểm tra phản hồi làm chậm việc hiển thị trên ứng dụng của bạn. Thiết lập này giới hạn thời gian chờ trước khi xuất nội dung, không giới hạn tổng thời gian tạo."
+    "Timing stops when the gateway receives valid content, even if reply checks delay delivery to your client. This limits the wait before output, not the total generation time.": "Việc tính thời gian dừng khi cổng nhận được nội dung hợp lệ, ngay cả khi quá trình kiểm tra phản hồi làm chậm việc hiển thị trên ứng dụng của bạn. Thiết lập này giới hạn thời gian chờ trước khi xuất nội dung, không giới hạn tổng thời gian tạo.",
+    "Abnormal charge monitoring": "Giám sát khoản phí bất thường",
+    "Automatically disable this key when repeated high charges are detected, including with unlimited quota.": "Tự động vô hiệu hóa khóa khi có nhiều khoản phí cao, kể cả khi hạn mức không giới hạn.",
+    "Abnormal charge monitoring settings": "Cài đặt giám sát khoản phí bất thường",
+    "Recent requests (n)": "Số yêu cầu gần nhất (n)",
+    "Allowed expensive requests (k)": "Số yêu cầu phí cao cho phép (k)",
+    "Single-request charge threshold ({{currency}})": "Ngưỡng phí mỗi yêu cầu ({{currency}})",
+    "Disable this key when more than {{k}} of its latest {{n}} requests each cost more than {{s}} {{currency}}.": "Vô hiệu hóa khóa nếu có hơn {{k}} trong {{n}} yêu cầu gần nhất mà mỗi yêu cầu có phí lớn hơn {{s}} {{currency}}.",
+    "Charges equal to the threshold do not count. You can re-enable this key or turn monitoring off on the API keys page.": "Khoản phí bằng ngưỡng không được tính. Bạn có thể bật lại khóa hoặc tắt giám sát trên trang khóa API.",
+    "Request window must be a whole number between 1 and 1000": "Số yêu cầu phải là số nguyên từ 1 đến 1000",
+    "Allowed expensive requests must be a whole number from 0 to n minus 1": "Số yêu cầu phí cao cho phép phải là số nguyên từ 0 đến n trừ 1",
+    "Charge threshold must convert to between 1 and 2147483647 quota units": "Ngưỡng phí sau quy đổi phải từ 1 đến 2147483647 đơn vị hạn mức",
+    "Charge monitoring window must be between 1 and 1000 requests": "Cửa sổ giám sát phí phải từ 1 đến 1000 yêu cầu",
+    "Charge monitoring count must be non-negative and less than the request window": "Số lần giám sát phí phải không âm và nhỏ hơn cửa sổ yêu cầu",
+    "Charge monitoring threshold is outside the valid quota range": "Ngưỡng giám sát phí nằm ngoài phạm vi hạn mức hợp lệ"
   }
 }

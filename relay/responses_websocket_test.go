@@ -687,6 +687,50 @@ func TestResponsesWSAuditIncludesTerminalWriteFailure(t *testing.T) {
 	}
 }
 
+func TestResponsesWSChargeGuardReplacesPendingSuccessTerminal(t *testing.T) {
+	database := setupRelayChannelDB(t)
+	require.NoError(t, database.AutoMigrate(&model.Token{}))
+	token := &model.Token{UserId: 1, Key: "ws-charge-guard-fixture", Status: common.TokenStatusEnabled,
+		ChargeGuardWindow: 10, ChargeGuardMax: 0, ChargeGuardThreshold: 100}
+	require.NoError(t, database.Create(token).Error)
+	client, server, cleanup := newTestWebSocketPair(t)
+	defer cleanup()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	state := &responsesWSCallState{done: make(chan struct{})}
+	session := &responsesWSSession{ctx: ctx, cancel: cancel, client: server, current: state,
+		request: httptest.NewRequest(http.MethodGet, "/v1/responses", nil)}
+	session.runner = func(request *http.Request, requestID string, handle func(*gin.Context) *types.NewAPIError) *types.NewAPIError {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = request
+		c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+		info := &relaycommon.RelayInfo{TokenId: token.Id, RequestId: requestID}
+		require.NotNil(t, service.RecordTokenChargeGuard(c, info, 101))
+		// A terminal reply is published only after the logical call unwinds.
+		// Even an earlier pending success must lose to its billing guard error.
+		state.terminal = &responsesWSMessage{kind: websocket.TextMessage, body: []byte(`{"type":"response.completed"}`)}
+		return handle(c)
+	}
+	message := []byte(`{"type":"response.create","event_id":"evt_guard","model":""}`)
+	envelope, streamID, err := parseResponsesWSEnvelope(message)
+	require.NoError(t, err)
+	session.runRequest(state, message, envelope, streamID, "guard-ws-1")
+	require.NoError(t, client.SetReadDeadline(time.Now().Add(5*time.Second)))
+	_, body, err := client.ReadMessage()
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "abnormal_charge_detected")
+	assert.Contains(t, string(body), "异常扣费监测")
+	assert.NotContains(t, string(body), "response.completed")
+	var payload struct {
+		Status int `json:"status"`
+	}
+	require.NoError(t, common.Unmarshal(body, &payload))
+	assert.Equal(t, http.StatusForbidden, payload.Status)
+	stored, err := model.GetTokenById(token.Id)
+	require.NoError(t, err)
+	assert.True(t, stored.ChargeGuardTripped)
+}
+
 func TestResponsesWSShutdownInterruptsBusyWriter(t *testing.T) {
 	client, server, cleanupClient := newTestWebSocketPair(t)
 	defer cleanupClient()

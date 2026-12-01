@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -709,6 +710,92 @@ func TestMidjourneyRefundRestoresEveryAccountingElementOnBillingChannel(t *testi
 
 	assert.True(t, RefundMidjourneyQuota(ctx, task, "duplicate poll"))
 	assert.Equal(t, int64(1), countLogs(t))
+}
+
+func TestMidjourneyChargeGuardOnlyCountsFinalizedCharges(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID = 8751, 8751, 8751
+	const initialQuota, eachCharge = 10000000, 800000
+	seedUser(t, userID, initialQuota)
+	seedToken(t, tokenID, userID, "mj-final-charge-guard", initialQuota)
+	seedChannel(t, channelID)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/mj/submit/imagine", nil)
+	c.Set("token_charge_guard_epoch", int64(0))
+	info := &relaycommon.RelayInfo{UserId: userID, TokenId: tokenID, TokenKey: "mj-final-charge-guard", UserQuota: initialQuota,
+		ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channelID}}
+	tasks := make([]*model.Midjourney, 6)
+	for index := range tasks {
+		task := &model.Midjourney{UserId: userID, MjId: fmt.Sprintf("mj-final-%d", index), ChannelId: channelID, Progress: "0%"}
+		prepared, err := PrepareMidjourneyTaskBilling(info, task, eachCharge, true)
+		require.NoError(t, err)
+		PrepareMidjourneyChargeGuard(c, task, info)
+		require.NoError(t, task.Insert())
+		billed, err := SettleMidjourneyTaskBilling(info, task, prepared)
+		require.NoError(t, err)
+		require.True(t, billed)
+		tasks[index] = task
+	}
+	guard, err := model.GetTokenChargeGuard(tokenID)
+	require.NoError(t, err)
+	assert.False(t, guard.Tripped, "six provisional submission charges do not trip the monitor")
+	for index, task := range tasks {
+		task.Status, task.Progress = "SUCCESS", "100%"
+		require.NoError(t, task.Update())
+		if index == 4 {
+			task.Status = "FAILURE"
+			require.NoError(t, task.Update())
+			require.Error(t, FinalizeMidjourneyChargeGuard(context.Background(), task), "unconfirmed refund must fail closed")
+			require.True(t, RefundMidjourneyQuota(context.Background(), task, "failed"))
+		}
+		require.NoError(t, FinalizeMidjourneyChargeGuard(context.Background(), task))
+		stored := getMidjourneyTask(t, task.Id)
+		assert.True(t, stored.ChargeGuardRecorded)
+		guard, err = model.GetTokenChargeGuard(tokenID)
+		require.NoError(t, err)
+		assert.Equal(t, index == 5, guard.Tripped)
+	}
+	assert.Equal(t, initialQuota-5*eachCharge, getUserQuota(t, userID))
+	assert.Equal(t, initialQuota-5*eachCharge, getTokenRemainQuota(t, tokenID))
+	token, err := model.GetTokenById(tokenID)
+	require.NoError(t, err)
+	history := token.ChargeGuardState
+	for range 3 {
+		err := CheckMidjourneyChargeGuard(c, tasks[0])
+		require.NotNil(t, err)
+		assert.Equal(t, "abnormal_charge_detected", string(err.GetErrorCode()))
+	}
+	token, err = model.GetTokenById(tokenID)
+	require.NoError(t, err)
+	assert.Equal(t, history, token.ChargeGuardState, "old task observers never reinsert a request")
+	token.Status, token.ChargeGuardReset = common.TokenStatusEnabled, true
+	require.NoError(t, token.Update())
+	tasks[0].ChargeGuardRecorded = false
+	assert.Nil(t, CheckMidjourneyChargeGuard(c, tasks[0]), "a completed task from an older monitoring window cannot block a manually reset key")
+	require.NoError(t, FinalizeMidjourneyChargeGuard(context.Background(), tasks[0]))
+	guard, err = model.GetTokenChargeGuard(tokenID)
+	require.NoError(t, err)
+	assert.False(t, guard.Tripped, "old in-flight work cannot retrip a manually reset key")
+}
+
+func TestMidjourneyChargeGuardTerminalWaitsForBillingAndRecording(t *testing.T) {
+	truncate(t)
+	seedUser(t, 8752, 1000)
+	seedToken(t, 8752, 8752, "mj-guard-barrier", 1000)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("token_charge_guard_epoch", int64(0))
+	task := &model.Midjourney{UserId: 8752, Status: "SUCCESS", Progress: "100%", ChargeGuardEpoch: common.GetPointer(int64(0)), ChargeGuardTokenId: 8752}
+	require.NoError(t, task.Insert())
+	require.Error(t, FinalizeMidjourneyChargeGuard(context.Background(), task))
+	apiErr := CheckMidjourneyChargeGuard(c, task)
+	require.NotNil(t, apiErr)
+	assert.Equal(t, "charge_monitor_unavailable", string(apiErr.GetErrorCode()))
+	_, err := SettleMidjourneyTaskBilling(nil, task, false)
+	require.NoError(t, err)
+	assert.True(t, model.HasUnfinishedMidjourneyTasks(), "terminal tasks with pending monitoring remain recoverable")
+	require.NoError(t, FinalizeMidjourneyChargeGuard(context.Background(), task))
+	assert.Nil(t, CheckMidjourneyChargeGuard(c, task))
+	assert.False(t, model.HasUnfinishedMidjourneyTasks())
 }
 
 func TestSettleMidjourneyTaskBillingFundingFailureClearsMarkers(t *testing.T) {
