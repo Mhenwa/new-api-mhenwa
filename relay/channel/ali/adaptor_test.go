@@ -483,7 +483,11 @@ func TestMultimodalEmbeddingResponse(t *testing.T) {
 
 			var got dto.EmbeddingResponse
 			require.NoError(t, common.Unmarshal(w.Body.Bytes(), &got))
-			assert.Equal(t, dto.EmbeddingResponse{Object: "list", Data: tt.wantData, Model: tt.model, Usage: *tt.wantUsage}, got)
+			wantUsage := *tt.wantUsage
+			// The public DTO serializes cached_tokens even when it is zero. This
+			// round trip therefore reports field presence in the client response.
+			wantUsage.PromptTokensDetails.CachedTokensPresent = true
+			assert.Equal(t, dto.EmbeddingResponse{Object: "list", Data: tt.wantData, Model: tt.model, Usage: wantUsage}, got)
 		})
 	}
 }
