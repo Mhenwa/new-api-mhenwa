@@ -270,6 +270,127 @@ func TestAutoGroupRelayTwoRoundsAndSingleSettlement(t *testing.T) {
 	assert.Equal(t, "vip", fixture.order[5], "independent requests restart at the first group")
 }
 
+func TestRelayChargeGuardNewestResponseAndNextAuthentication(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stream_%t", stream), func(t *testing.T) {
+			fixture := newAutoGroupRelayTest(t, func(_ string, _ int, w http.ResponseWriter, r *http.Request) {
+				if !stream {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"id":"guard-answer","choices":[{"index":0,"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+					return
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: {\"id\":\"guard-answer\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"answer\"},\"finish_reason\":null}]}\n\n")
+				w.(http.Flusher).Flush()
+				_, _ = io.WriteString(w, "data: {\"id\":\"guard-answer\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\ndata: [DONE]\n\n")
+			})
+			fixture.token.ChargeGuardWindow, fixture.token.ChargeGuardMax, fixture.token.ChargeGuardThreshold = 10, 4, 99
+			require.NoError(t, fixture.token.Update())
+			gateway := httptest.NewServer(fixture.engine)
+			t.Cleanup(gateway.Close)
+			client := gateway.Client()
+			client.Timeout = 5 * time.Second
+			request := func() (int, string) {
+				body := fmt.Sprintf(`{"model":"auto-routing-model","messages":[{"role":"user","content":"hello"}],"stream":%t}`, stream)
+				req, err := http.NewRequest(http.MethodPost, gateway.URL+"/v1/chat/completions", strings.NewReader(body))
+				require.NoError(t, err)
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer sk-"+fixture.token.Key)
+				response, err := client.Do(req)
+				require.NoError(t, err)
+				payload, err := io.ReadAll(response.Body)
+				require.NoError(t, err)
+				require.NoError(t, response.Body.Close())
+				return response.StatusCode, string(payload)
+			}
+			for range 4 {
+				status, body := request()
+				require.Equal(t, http.StatusOK, status, body)
+				require.Contains(t, body, "answer")
+				require.NotContains(t, body, "abnormal_charge_detected")
+			}
+			status, body := request()
+			if stream {
+				assert.Equal(t, http.StatusOK, status, "already-started SSE retains its HTTP status")
+				errorAt, doneAt := strings.Index(body, "abnormal_charge_detected"), strings.Index(body, "[DONE]")
+				assert.GreaterOrEqual(t, errorAt, 0, body)
+				assert.Greater(t, doneAt, errorAt, "the error must precede the stream end marker")
+				assert.NotContains(t, body, `"finish_reason":"stop"`, "do not publish a successful terminal frame after the guard trips")
+			} else {
+				assert.Equal(t, http.StatusForbidden, status, body)
+				assert.NotContains(t, body, "guard-answer", "the non-stream result must be replaced by the monitoring error")
+			}
+			assert.Contains(t, body, "abnormal_charge_detected")
+			assert.Contains(t, body, "异常扣费监测，已停用此key")
+			status, body = request()
+			assert.Equal(t, http.StatusForbidden, status, body)
+			assert.Contains(t, body, "abnormal_charge_detected")
+			fixture.mu.Lock()
+			attempts := len(fixture.order)
+			fixture.mu.Unlock()
+			assert.Equal(t, 5, attempts, "neither the trigger nor the next rejection may retry upstream")
+			var token model.Token
+			var user model.User
+			require.NoError(t, model.DB.First(&token, fixture.token.Id).Error)
+			require.NoError(t, model.DB.First(&user, fixture.user.Id).Error)
+			assert.True(t, token.ChargeGuardTripped)
+			assert.Equal(t, common.TokenStatusDisabled, token.Status)
+			assert.Equal(t, 9500, user.Quota, "the five actual successful upstream requests remain settled exactly once")
+			assert.Equal(t, 9500, token.RemainQuota)
+			assert.Equal(t, 500, token.UsedQuota)
+			var consumes int64
+			require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("token_id = ? AND type = ?", token.Id, model.LogTypeConsume).Count(&consumes).Error)
+			assert.EqualValues(t, 5, consumes)
+		})
+	}
+}
+
+func TestRelayChargeGuardDisabledAllowsExpensiveRequests(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(_ string, _ int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	})
+	fixture.token.ChargeGuardDisabled = true
+	fixture.token.ChargeGuardWindow, fixture.token.ChargeGuardMax, fixture.token.ChargeGuardThreshold = 10, 4, 99
+	require.NoError(t, fixture.token.Update())
+	for range 6 {
+		response := fixture.request(t, "disabled-charge-monitor", false)
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		require.Contains(t, response.Body.String(), "answer")
+	}
+	token, err := model.GetTokenById(fixture.token.Id)
+	require.NoError(t, err)
+	assert.False(t, token.ChargeGuardTripped)
+	assert.Equal(t, common.TokenStatusEnabled, token.Status)
+	assert.Equal(t, 600, token.UsedQuota)
+}
+
+func TestRelayChargeGuardDoesNotDisableHealthyProviderChannels(t *testing.T) {
+	fixture := newAutoGroupRelayTest(t, func(_ string, _ int, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	})
+	previousDisable, previousRanges := common.AutomaticDisableChannelEnabled, operation_setting.AutomaticDisableStatusCodeRanges
+	common.AutomaticDisableChannelEnabled = true
+	operation_setting.AutomaticDisableStatusCodeRanges = []operation_setting.StatusCodeRange{{Start: 403, End: 403}}
+	t.Cleanup(func() {
+		common.AutomaticDisableChannelEnabled, operation_setting.AutomaticDisableStatusCodeRanges = previousDisable, previousRanges
+	})
+	require.NoError(t, model.DB.Model(&model.Channel{}).Where("name IN ?", []string{"auto-vip", "auto-default"}).Update("auto_ban", 1).Error)
+	fixture.token.ChargeGuardWindow, fixture.token.ChargeGuardMax, fixture.token.ChargeGuardThreshold = 10, 0, 99
+	require.NoError(t, fixture.token.Update())
+	response := fixture.request(t, "healthy-provider-monitor", false)
+	assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "abnormal_charge_detected")
+	var channels []model.Channel
+	require.NoError(t, model.DB.Where("name IN ?", []string{"auto-vip", "auto-default"}).Find(&channels).Error)
+	require.Len(t, channels, 2)
+	for _, channel := range channels {
+		assert.Equal(t, common.ChannelStatusEnabled, channel.Status, "local key protection must not punish the healthy upstream")
+	}
+	assert.Len(t, fixture.order, 1, "a charge guard rejection never retries another group")
+}
+
 func TestAutoGroupRelayExhaustionReportsLastGroupAndRefunds(t *testing.T) {
 	fixture := newAutoGroupRelayTest(t, func(group string, attempt int, w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)

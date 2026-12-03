@@ -14,9 +14,14 @@ const (
 )
 
 type BillingUsage struct {
-	Source              string               `json:"source,omitempty"`
-	Semantic            string               `json:"semantic,omitempty"`
-	Estimated           bool                 `json:"estimated,omitempty"`
+	Source    string `json:"source,omitempty"`
+	Semantic  string `json:"semantic,omitempty"`
+	Estimated bool   `json:"estimated,omitempty"`
+	// CacheUsageKnown preserves an unknown cache-read report across relay hops.
+	// Native usage DTOs serialize zero counters even when the provider omitted
+	// them, so their presence after a JSON round trip cannot establish a hit rate.
+	// A nil value keeps compatibility with older sidecars and known native usage.
+	CacheUsageKnown     *bool                `json:"cache_usage_known,omitempty"`
 	OpenAIUsage         *Usage               `json:"openai_usage,omitempty"`
 	ClaudeUsage         *ClaudeUsage         `json:"claude_usage,omitempty"`
 	GeminiUsageMetadata *GeminiUsageMetadata `json:"gemini_usage_metadata,omitempty"`
@@ -26,11 +31,15 @@ func NewClaudeMessagesBillingUsage(usage *ClaudeUsage) *BillingUsage {
 	if !HasClaudeUsageTokens(usage) {
 		return nil
 	}
-	return &BillingUsage{
+	billingUsage := &BillingUsage{
 		Source:      BillingUsageSourceClaudeMessages,
 		Semantic:    BillingUsageSemanticAnthropic,
 		ClaudeUsage: cloneClaudeUsage(usage),
 	}
+	if !billingUsage.CacheUsageReported() {
+		billingUsage.CacheUsageKnown = new(bool)
+	}
+	return billingUsage
 }
 
 // HasClaudeUsageTokens mirrors HasOpenAIUsageTokens/HasGeminiUsageMetadataTokens:
@@ -67,10 +76,38 @@ func newOpenAIBillingUsage(source string, usage *Usage) *BillingUsage {
 	if !HasOpenAIUsageTokens(usage) {
 		return nil
 	}
-	return &BillingUsage{
+	billingUsage := &BillingUsage{
 		Source:      source,
 		Semantic:    BillingUsageSemanticOpenAI,
 		OpenAIUsage: cloneOpenAIUsage(usage),
+	}
+	if !billingUsage.CacheUsageReported() {
+		billingUsage.CacheUsageKnown = new(bool)
+	}
+	return billingUsage
+}
+
+// CacheUsageReported distinguishes an explicit cache-read count (including
+// zero) from an omitted or synthesized cache breakdown. It does not decide
+// whether the input total is sufficient for calculating a percentage.
+func (usage *BillingUsage) CacheUsageReported() bool {
+	if usage == nil || usage.Estimated {
+		return false
+	}
+	if usage.CacheUsageKnown != nil {
+		return *usage.CacheUsageKnown
+	}
+	switch {
+	case usage.ClaudeUsage != nil:
+		return usage.ClaudeUsage.HasCacheUsageFields || usage.ClaudeUsage.CacheReadInputTokens > 0
+	case usage.GeminiUsageMetadata != nil:
+		return usage.GeminiUsageMetadata.HasCachedContentTokenCount || usage.GeminiUsageMetadata.CachedContentTokenCount > 0
+	case usage.OpenAIUsage != nil:
+		u := usage.OpenAIUsage
+		return u.PromptCacheHitTokens > 0 || u.PromptTokensDetails.CachedTokensPresent || u.PromptTokensDetails.CachedTokens > 0 ||
+			u.InputTokensDetails != nil && (u.InputTokensDetails.CachedTokensPresent || u.InputTokensDetails.CachedTokens > 0)
+	default:
+		return false
 	}
 }
 
@@ -212,12 +249,16 @@ func newGeminiChatBillingUsage(metadata *GeminiUsageMetadata, estimated bool) *B
 		return nil
 	}
 	usageMetadata := cloneGeminiUsageMetadata(*metadata)
-	return &BillingUsage{
+	billingUsage := &BillingUsage{
 		Source:              BillingUsageSourceGeminiChat,
 		Semantic:            BillingUsageSemanticGemini,
 		Estimated:           estimated,
 		GeminiUsageMetadata: &usageMetadata,
 	}
+	if !billingUsage.CacheUsageReported() {
+		billingUsage.CacheUsageKnown = new(bool)
+	}
+	return billingUsage
 }
 
 func CloneBillingUsage(usage *BillingUsage) *BillingUsage {
@@ -225,6 +266,10 @@ func CloneBillingUsage(usage *BillingUsage) *BillingUsage {
 		return nil
 	}
 	clone := *usage
+	if usage.CacheUsageKnown != nil {
+		known := *usage.CacheUsageKnown
+		clone.CacheUsageKnown = &known
+	}
 	clone.OpenAIUsage = cloneOpenAIUsage(usage.OpenAIUsage)
 	clone.ClaudeUsage = cloneClaudeUsage(usage.ClaudeUsage)
 	if usage.GeminiUsageMetadata != nil {

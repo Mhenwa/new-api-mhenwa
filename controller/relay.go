@@ -194,6 +194,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		resultErr := newAPIError
 		if recovered != nil {
 			resultErr = types.NewError(fmt.Errorf("relay panic: %v", recovered), types.ErrorCodeBadResponse)
+		} else if guardError := service.TokenChargeGuardError(c); guardError != nil && resultErr == guardError {
+			// A local key policy does not turn a successful provider response
+			// into a provider availability or latency failure.
+			resultErr = nil
 		}
 		if relayFormat != types.RelayFormatOpenAIRealtime {
 			perfmetrics.RecordRelayResult(c.Request.Context(), relayInfo, resultErr)
@@ -225,6 +229,12 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 	}
 	defer func() {
 		newAPIError = relay.RefundFailedRequestBilling(c, relayInfo, newAPIError)
+		if newAPIError != nil {
+			service.FinalizeUnsettledTokenChargeGuard(c, relayInfo)
+			if guardError := service.TokenChargeGuardError(c); guardError != nil {
+				newAPIError = guardError
+			}
+		}
 	}()
 
 	retryParam := &service.RetryParam{
@@ -293,6 +303,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		var autoAttempt *service.AutoGroupAttempt
 		newAPIError, autoAttempt = executeRelayAttempt(c, relayFormat, relayInfo, attemptTimeout)
+		if guardError := service.TokenChargeGuardError(c); guardError != nil {
+			newAPIError = guardError
+			service.RequestPolicy(c).AddEvent(service.PolicyEvent{Decision: service.PolicyDecision{
+				Action: "stop", Reason: string(guardError.GetErrorCode()), Source: "token",
+			}})
+			// Settlement already happened. Never retry the charge, ban a
+			// provider channel, or apply provider-failure policy for this key.
+			return
+		}
 		if audit := relaytrace.FromContext(c.Request.Context()); audit != nil {
 			if newAPIError != nil {
 				audit.Observe("relay_response", newAPIError)
@@ -361,6 +380,9 @@ func executeRelayAttempt(c *gin.Context, format types.RelayFormat, info *relayco
 		apiErr = relayHandler(c, info)
 	}
 	finishReply()
+	if guardError := service.TokenChargeGuardError(c); guardError != nil {
+		apiErr = guardError
+	}
 	if attempt != nil {
 		if responseErr := attempt.ResponseError(info); responseErr != nil {
 			apiErr = responseErr
@@ -710,6 +732,9 @@ func executeTaskSubmissionWith(
 	relayInfo *relaycommon.RelayInfo,
 	submit taskSubmitAttempt,
 ) (*taskSubmissionOutcome, *taskdto.TaskError) {
+	// Even a free submission may complete later with a different actual cost.
+	// Its initial settlement is provisional for monitoring on every task path.
+	relayInfo.ForcePreConsume = true
 	policy := service.RequestPolicy(c)
 	diagnostics := newTaskPluginSubmitDiagnostics(c)
 	diagnostics.start(relayInfo)
@@ -902,6 +927,11 @@ func executeTaskSubmissionWith(
 	task.PrivateData.BillingSource = relayInfo.BillingSource
 	task.PrivateData.SubscriptionId = relayInfo.SubscriptionId
 	task.PrivateData.TokenId = relayInfo.TokenId
+	if value, exists := c.Get("token_charge_guard_epoch"); exists {
+		if epoch, valid := value.(int64); valid {
+			task.PrivateData.ChargeGuardEpoch = common.GetPointer(epoch)
+		}
+	}
 	task.PrivateData.NodeName = common.NodeName
 	task.PrivateData.BillingContext = &model.TaskBillingContext{
 		ModelPrice:      relayInfo.PriceData.ModelPrice,
@@ -961,6 +991,11 @@ func executeTaskSubmissionWith(
 				return nil, taskErr
 			}
 			service.LogTaskConsumption(c, relayInfo, task)
+			if guardErr := taskChargeGuardError(c, task); guardErr != nil {
+				guardTaskErr := service.TaskErrorFromAPIError(guardErr)
+				guardTaskErr.LocalError, guardTaskErr.NoRetry = true, true
+				return nil, guardTaskErr
+			}
 		}
 		return nil, taskErr
 	}
@@ -988,8 +1023,63 @@ func executeTaskSubmissionWith(
 	}
 	service.LogTaskConsumption(c, relayInfo, task)
 	diagnostics.complete(task, result.Quota)
+	if immediateTerminal {
+		if guardErr := taskChargeGuardError(c, task); guardErr != nil {
+			taskErr = service.TaskErrorFromAPIError(guardErr)
+			taskErr.LocalError, taskErr.NoRetry = true, true
+			return nil, taskErr
+		}
+	}
 
 	return &taskSubmissionOutcome{Result: result, Task: task, RelayInfo: relayInfo}, nil
+}
+
+// taskChargeGuardError joins a terminal task to the response still waiting for
+// it. Background completion and in-request polling use the same durable event
+// identity, so observing a finished task cannot add a second request to its key.
+func taskChargeGuardError(c *gin.Context, task *model.Task) *types.NewAPIError {
+	if task == nil || task.PrivateData.ChargeGuardEpoch == nil || task.PrivateData.TokenId <= 0 ||
+		(task.Status != model.TaskStatusSuccess && task.Status != model.TaskStatusFailure) {
+		return nil
+	}
+	value, exists := c.Get("token_charge_guard_epoch")
+	epoch, valid := value.(int64)
+	if !exists || !valid || epoch != *task.PrivateData.ChargeGuardEpoch {
+		return nil
+	}
+	guardErr := service.RecordTokenChargeGuard(c, &relaycommon.RelayInfo{
+		TokenId: task.PrivateData.TokenId, RequestId: "task:" + task.TaskID,
+	}, task.Quota)
+	if guardErr != nil && string(guardErr.GetErrorCode()) == "charge_monitor_unavailable" {
+		return guardErr
+	}
+	// An insert failure has no durable row to publish; its inline response is
+	// still guarded by the charge record above.
+	if task.ID == 0 {
+		task.PrivateData.ChargeGuardRecorded = true
+	} else if err := task.MarkChargeGuardRecorded(c.Request.Context()); err != nil {
+		logger.LogError(c, common.LogText("failed to publish immediate task charge monitoring (task=%s): %s", task.TaskID, err.Error()))
+		return service.RequireTaskChargeGuardCompletion(c, task)
+	}
+	return guardErr
+}
+
+// A waiting observer only checks the key. Re-recording an old task after its
+// event has left the bounded window would incorrectly make it a new request.
+func checkTaskChargeGuardError(c *gin.Context, task *model.Task) *types.NewAPIError {
+	if task == nil || task.PrivateData.ChargeGuardEpoch == nil || task.PrivateData.TokenId <= 0 ||
+		(task.Status != model.TaskStatusSuccess && task.Status != model.TaskStatusFailure) {
+		return nil
+	}
+	value, exists := c.Get("token_charge_guard_epoch")
+	epoch, valid := value.(int64)
+	if !exists || !valid || epoch != *task.PrivateData.ChargeGuardEpoch {
+		return nil
+	}
+	if guardErr := service.RequireTaskChargeGuardCompletion(c, task); guardErr != nil {
+		return guardErr
+	}
+	return service.CheckTokenChargeGuard(c, task.PrivateData.TokenId, epoch)
 }
 
 func presentTaskSubmission(c *gin.Context, outcome *taskSubmissionOutcome) {

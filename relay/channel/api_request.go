@@ -590,6 +590,7 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	}
 
 	common2.SetContextKey(c, appconstant.ContextKeyUpstreamRequestOrigin, req.URL.Scheme+"://"+req.URL.Host)
+	c.Set("token_charge_guard_upstream_attempted", true)
 	resp, err := relayClient.Do(req)
 	attempt.ReceiveResponse(resp)
 	if resp != nil {

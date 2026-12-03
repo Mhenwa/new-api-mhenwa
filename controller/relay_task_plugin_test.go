@@ -211,6 +211,57 @@ func TestExecuteTaskSubmissionSettlementFailureStaysDurableAndWritesNothing(t *t
 	assert.False(t, c.Writer.Written())
 }
 
+func TestExecuteTaskSubmissionChargeGuardWaitsForFinalTaskCharge(t *testing.T) {
+	for _, immediate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("immediate=%t", immediate), func(t *testing.T) {
+			events := []string{}
+			database := setupTaskSubmissionDatabase(t, true, &events)
+			require.NoError(t, database.AutoMigrate(&model.Token{}, &model.User{}, &model.Channel{}))
+			t.Cleanup(func() {
+				assert.NoError(t, database.Migrator().DropTable(&model.Token{}, &model.User{}, &model.Channel{}))
+			})
+			previousConsume := common.LogConsumeEnabled
+			common.LogConsumeEnabled = false
+			t.Cleanup(func() { common.LogConsumeEnabled = previousConsume })
+			token := model.Token{UserId: 1, Key: "task-submit-guard", Status: common.TokenStatusEnabled,
+				ChargeGuardWindow: 10, ChargeGuardMax: 0, ChargeGuardThreshold: 100}
+			require.NoError(t, token.Insert())
+			c := taskSubmissionTestContext()
+			c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+			info := taskSubmissionRelayInfo(&taskSubmissionTestBilling{events: &events})
+			info.TokenId = token.Id
+			outcome, taskErr := executeTaskSubmissionWith(c, info, func(_ *gin.Context, info *relaycommon.RelayInfo) (*relay.TaskSubmitResult, *dto.TaskError) {
+				assert.True(t, info.ForcePreConsume, "free and paid task submissions both defer monitoring to the final task amount")
+				result := &relay.TaskSubmitResult{UpstreamTaskID: "vendor-guard", Platform: "plugin", Quota: 300}
+				if immediate {
+					result.Immediate = &relaycommon.TaskInfo{Status: model.TaskStatusSuccess}
+				}
+				return result, nil
+			})
+			stored, err := model.GetTokenById(token.Id)
+			require.NoError(t, err)
+			assert.Equal(t, immediate, stored.ChargeGuardTripped)
+			var task model.Task
+			require.NoError(t, database.First(&task).Error)
+			require.NotNil(t, task.PrivateData.ChargeGuardEpoch)
+			assert.Equal(t, token.ChargeGuardEpoch, *task.PrivateData.ChargeGuardEpoch)
+			assert.Equal(t, immediate, task.PrivateData.ChargeGuardRecorded)
+			if immediate {
+				assert.Nil(t, outcome)
+				require.NotNil(t, taskErr)
+				assert.Equal(t, "abnormal_charge_detected", taskErr.Code)
+				assert.Equal(t, http.StatusForbidden, taskErr.StatusCode)
+				assert.True(t, taskErr.LocalError)
+				assert.True(t, taskErr.NoRetry)
+			} else {
+				require.Nil(t, taskErr)
+				require.NotNil(t, outcome)
+				assert.Equal(t, common.TokenStatusEnabled, stored.Status)
+			}
+		})
+	}
+}
+
 func TestExecuteTaskSubmissionPersistsPinnedPluginProvenance(t *testing.T) {
 	events := make([]string, 0, 3)
 	database := setupTaskSubmissionDatabase(t, true, &events)

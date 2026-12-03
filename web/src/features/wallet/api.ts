@@ -32,6 +32,7 @@ import type {
   AffiliateCodeResponse,
   AffiliateTransferResponse,
   BillingHistoryResponse,
+  AffiliateRebateLogsPage,
   CompleteOrderRequest,
   CreemPaymentRequest,
   CreemPaymentResponse,
@@ -196,6 +197,19 @@ export async function transferAffiliateQuota(
   request: AffiliateTransferRequest
 ): Promise<AffiliateTransferResponse> {
   const res = await api.post('/api/user/aff_transfer', request)
+  return res.data
+}
+
+/** Get paginated cashback records for the signed-in user's referral plan. */
+export async function getAffiliateRebateLogs(
+  page: number,
+  pageSize: number
+): Promise<ApiResponse<AffiliateRebateLogsPage>> {
+  const params = new URLSearchParams({
+    p: page.toString(),
+    page_size: pageSize.toString(),
+  })
+  const res = await api.get(`/api/user/aff/rebate-logs?${params.toString()}`)
   return res.data
 }
 

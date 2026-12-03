@@ -48,7 +48,7 @@ func MergeUsageNonZero(current *Usage, incoming *Usage) *Usage {
 		if details.CachedTokens > 0 ||
 			details.CachedCreationTokens > 0 ||
 			details.CacheWriteTokens > 0 ||
-			details.CacheCreationInputTokens > 0 ||
+			details.CacheCreationInputTokens > 0 || details.CachedTokensPresent ||
 			details.TextTokens > 0 ||
 			details.AudioTokens > 0 ||
 			details.ImageTokens > 0 || details.CachedTokensDetails != nil ||
@@ -120,6 +120,12 @@ func MergeBillingUsageNonZero(current *BillingUsage, incoming *BillingUsage) *Bi
 		merged.Semantic = incoming.Semantic
 	}
 	merged.Estimated = current.Estimated || incoming.Estimated
+	// These are cumulative snapshots: an explicit cache report on either
+	// snapshot remains usable when later chunks omit the cache breakdown.
+	merged.CacheUsageKnown = nil
+	if !current.CacheUsageReported() && !incoming.CacheUsageReported() {
+		merged.CacheUsageKnown = new(bool)
+	}
 
 	switch {
 	case current.OpenAIUsage != nil && incoming.OpenAIUsage != nil:
@@ -159,6 +165,7 @@ func MergeClaudeUsageNonZero(current *ClaudeUsage, incoming *ClaudeUsage) *Claud
 		}
 		return merged
 	}
+	merged.HasCacheUsageFields = merged.HasCacheUsageFields || incoming.HasCacheUsageFields
 	if incoming.InputTokens > 0 {
 		merged.InputTokens = incoming.InputTokens
 	}
@@ -254,6 +261,7 @@ func MergeGeminiUsageMetadataNonZero(current *GeminiUsageMetadata, incoming *Gem
 	if incoming.CachedContentTokenCount > 0 {
 		merged.CachedContentTokenCount = incoming.CachedContentTokenCount
 	}
+	merged.HasCachedContentTokenCount = current.HasCachedContentTokenCount || incoming.HasCachedContentTokenCount
 	merged.PromptTokensDetails = mergeGeminiTokenDetails(merged.PromptTokensDetails, incoming.PromptTokensDetails)
 	merged.ToolUsePromptTokensDetails = mergeGeminiTokenDetails(merged.ToolUsePromptTokensDetails, incoming.ToolUsePromptTokensDetails)
 	merged.CandidatesTokensDetails = mergeGeminiTokenDetails(merged.CandidatesTokensDetails, incoming.CandidatesTokensDetails)
@@ -319,6 +327,7 @@ func mergeInputTokenDetails(current *InputTokenDetails, incoming InputTokenDetai
 	if incoming.CachedTokens > 0 {
 		current.CachedTokens = incoming.CachedTokens
 	}
+	current.CachedTokensPresent = current.CachedTokensPresent || incoming.CachedTokensPresent
 	if incoming.CachedCreationTokens > 0 {
 		current.CachedCreationTokens = incoming.CachedCreationTokens
 	}

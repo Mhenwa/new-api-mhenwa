@@ -19,6 +19,8 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/gin-gonic/gin"
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/bytedance/gopkg/util/gopool"
@@ -79,16 +81,17 @@ func reportFinalTask(task *model.Task) {
 }
 
 // reportFailedTasks reports tasks failed in one bulk update with reason.
-func reportFailedTasks(tasks []*model.Task, reason string) {
+func reportFailedTasks(ctx context.Context, tasks []*model.Task, reason string) {
 	now := time.Now().Unix()
 	for _, task := range tasks {
-		if task == nil || task.PrivateData.RequestPlugins == nil {
+		if task == nil {
 			continue
 		}
 		task.Status, task.Progress, task.FailReason = model.TaskStatusFailure, "100%", reason
 		if task.FinishTime == 0 {
 			task.FinishTime = now
 		}
+		recordFinalizedTaskChargeGuard(ctx, task)
 		reportFinalTask(task)
 	}
 }
@@ -140,6 +143,7 @@ func sweepTimedOutTasks(ctx context.Context) {
 		if !isLegacy && task.Quota != 0 {
 			RefundTaskQuota(ctx, task, reason)
 		}
+		recordFinalizedTaskChargeGuard(ctx, task)
 		reportFinalTask(task)
 	}
 
@@ -218,7 +222,7 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 				logger.LogError(ctx, common.LogText("Fix null task_id task error: %v", err))
 			} else {
 				logger.LogInfo(ctx, common.LogText("Fix null task_id task success: %v", nullTaskIds))
-				reportFailedTasks(nullTasks, "")
+				reportFailedTasks(ctx, nullTasks, "")
 			}
 		}
 		if len(taskChannelM) == 0 {
@@ -294,7 +298,7 @@ func updateBatchTasks(ctx context.Context, adaptor BatchTaskPollingAdaptor, chan
 		if err != nil {
 			common.SysLog(common.LogText("UpdateSunoTask error: %v", err))
 		} else {
-			reportFailedTasks(bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
+			reportFailedTasks(ctx, bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
 		}
 		return err
 	}
@@ -513,7 +517,7 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 		if errUpdate != nil {
 			common.SysLog(common.LogText("UpdateVideoTask error: %v", errUpdate))
 		} else {
-			reportFailedTasks(bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
+			reportFailedTasks(ctx, bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
 		}
 		return fmt.Errorf("CacheGetChannel failed: %w", err)
 	}
@@ -711,7 +715,36 @@ func finalizeTerminalTask(ctx context.Context, adaptor TaskPollingAdaptor, task 
 	if task.Status == model.TaskStatusFailure && !billingSettled && task.Quota != 0 {
 		RefundTaskQuota(ctx, task, task.FailReason)
 	}
+	recordFinalizedTaskChargeGuard(ctx, task)
 	reportFinalTask(task)
+}
+
+// Submission is only a reservation for asynchronous work. Record its final
+// absolute amount after completion adjustment, failure refund, or terminal
+// housekeeping. The durable identity also makes repeated observation harmless.
+func recordFinalizedTaskChargeGuard(ctx context.Context, task *model.Task) {
+	if task.PrivateData.ChargeGuardEpoch == nil || task.PrivateData.TokenId <= 0 {
+		return
+	}
+	if _, err := model.RecordTokenCharge(task.PrivateData.TokenId, *task.PrivateData.ChargeGuardEpoch, "task:"+task.TaskID, task.Quota); err != nil {
+		logger.LogError(ctx, common.LogText("failed to record finalized task charge monitoring (tokenId=%d, task=%s): %s", task.PrivateData.TokenId, task.TaskID, err.Error()))
+		return
+	}
+	if err := task.MarkChargeGuardRecorded(ctx); err != nil {
+		logger.LogError(ctx, common.LogText("failed to publish finalized task charge monitoring (task=%s): %s", task.TaskID, err.Error()))
+	}
+}
+
+// RequireTaskChargeGuardCompletion closes the interval between a durable
+// terminal status and its final charge record. Observers must not publish the
+// result until the winning finalizer has made monitoring durable as well.
+func RequireTaskChargeGuardCompletion(c *gin.Context, task *model.Task) *types.NewAPIError {
+	if task.PrivateData.ChargeGuardRecorded {
+		return nil
+	}
+	apiError := newTokenChargeGuardUnavailableError()
+	c.Set(chargeGuardErrorKey, apiError)
+	return apiError
 }
 
 // bulkFailedTasks are the tasks of upstream ids a bulk update failed.

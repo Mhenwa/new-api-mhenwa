@@ -114,6 +114,42 @@ func TestTokenAuthReadOnlyTranslatesErrors(t *testing.T) {
 	}
 }
 
+func TestTokenAuthChargeGuardRejectsTrippedAndAllowsManualReset(t *testing.T) {
+	setupDashboardAuthMiddlewareTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.Token{}))
+	user := createMiddlewarePATUser(t, "charge-guard-auth", "guard-owner-pat")
+	token := model.Token{UserId: user.Id, Key: "chargeguardauthfixture", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true, ChargeGuardWindow: 2, ChargeGuardMax: 0, ChargeGuardThreshold: 100}
+	require.NoError(t, token.Insert())
+	useRateLimitMiniRedis(t)
+	_, err := model.GetTokenByKey(token.Key, false)
+	require.NoError(t, err, "preheat the enabled metadata before the durable trip")
+	router := gin.New()
+	router.GET("/v1/models", TokenAuth(), func(c *gin.Context) {
+		_, present := c.Get("token_charge_guard_epoch")
+		assert.True(t, present, "epoch zero still requires an explicit monitoring marker")
+		c.JSON(http.StatusOK, gin.H{"success": true})
+	})
+	request := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+		req.Header.Set("Authorization", "Bearer sk-"+token.Key)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+		return response
+	}
+	assert.Equal(t, http.StatusOK, request().Code)
+	tripped, err := model.RecordTokenCharge(token.Id, token.ChargeGuardEpoch, "expensive", 101)
+	require.NoError(t, err)
+	require.True(t, tripped)
+	response := request()
+	assert.Equal(t, http.StatusForbidden, response.Code)
+	assert.Contains(t, response.Body.String(), "abnormal_charge_detected")
+	assert.Contains(t, response.Body.String(), "异常扣费监测，已停用此key")
+	assert.NotContains(t, response.Body.String(), token.Key)
+	token.Status, token.ChargeGuardReset = common.TokenStatusEnabled, true
+	require.NoError(t, token.Update())
+	assert.Equal(t, http.StatusOK, request().Code)
+}
+
 func TestUserAuthAllowsOpaqueDottedPAT(t *testing.T) {
 	setupDashboardAuthMiddlewareTest(t)
 	user := createMiddlewarePATUser(t, "dotted-pat-user", "opaque.key.with-dots")

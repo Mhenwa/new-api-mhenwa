@@ -308,15 +308,17 @@ func Register(c *gin.Context) {
 		}
 		// 生成默认令牌
 		token := model.Token{
-			UserId:             insertedUser.Id, // 使用插入后的用户ID
-			Name:               i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": cleanUser.Username}),
-			Key:                key,
-			CreatedTime:        common.GetTimestamp(),
-			AccessedTime:       common.GetTimestamp(),
-			ExpiredTime:        -1,     // 永不过期
-			RemainQuota:        500000, // 示例额度
-			UnlimitedQuota:     true,
-			ModelLimitsEnabled: false,
+			UserId:                  insertedUser.Id, // 使用插入后的用户ID
+			Name:                    i18n.T(c, i18n.MsgUserDefaultTokenName, map[string]any{"Username": cleanUser.Username}),
+			Key:                     key,
+			CreatedTime:             common.GetTimestamp(),
+			AccessedTime:            common.GetTimestamp(),
+			ExpiredTime:             -1,     // 永不过期
+			RemainQuota:             500000, // 示例额度
+			UnlimitedQuota:          true,
+			ModelLimitsEnabled:      false,
+			ChargeGuardCostDisabled: true,
+			ChargeGuardCacheEnabled: true,
 		}
 		token.AllowUserQuotaQuery = true
 		if setting.DefaultUseAutoGroup {

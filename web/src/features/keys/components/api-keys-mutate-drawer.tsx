@@ -98,6 +98,7 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey } from '../types'
+import { ApiKeyChargeGuardFields } from './api-key-charge-guard-fields'
 import {
   ApiKeyGroupCombobox,
   type ApiKeyGroupOption,
@@ -829,6 +830,7 @@ export function ApiKeysMutateDrawer({
                   </FormItem>
                 )}
               />
+              <ApiKeyChargeGuardFields />
             </SideDrawerSection>
 
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>

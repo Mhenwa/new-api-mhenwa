@@ -38,6 +38,7 @@ import {
   isDisplayableLogType,
   isTimingLogType,
 } from '../lib/utils'
+import { CacheHitRateDisplay } from './cache-hit-rate-display'
 import { ModelBadge, ResponseModelDetails } from './model-badge'
 import { StreamTpsCell, TimingMetricsCell } from './timing-metrics-cell'
 import { useUsageLogsContext } from './usage-logs-provider'
@@ -140,6 +141,7 @@ export function CommonLogMobileCard<TData>(props: {
       log.completion_tokens > 0 ||
       cacheRead > 0 ||
       cacheWrite > 0)
+  const showCacheHitRate = displayable && props.cells.has('cache_hit_rate')
 
   return (
     <div className='min-w-0 space-y-2.5 text-sm leading-5'>
@@ -312,6 +314,16 @@ export function CommonLogMobileCard<TData>(props: {
               {t('Cache')} ↑ {cacheWrite.toLocaleString()}
             </span>
           )}
+        </div>
+      )}
+      {showCacheHitRate && (
+        <div className='flex min-w-0 items-center justify-between gap-3 border-t pt-2 text-xs'>
+          <span className='text-muted-foreground'>{t('Cache Hit Rate')}</span>
+          <CacheHitRateDisplay
+            value={other?.cache_hit_rate}
+            compact
+            className='shrink-0'
+          />
         </div>
       )}
       {contentCell && (

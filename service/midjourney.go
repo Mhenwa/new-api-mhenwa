@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting"
 
 	"github.com/gin-gonic/gin"
@@ -62,6 +63,10 @@ func PrepareMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.
 // SettleMidjourneyTaskBilling charges a persisted legacy task and records the applied stages.
 func SettleMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.Midjourney, prepared bool) (bool, error) {
 	if !prepared {
+		if task != nil && task.Id != 0 && task.ChargeGuardEpoch != nil {
+			task.ChargeGuardBillingReady = true
+			return false, task.UpdateBillingState()
+		}
 		return false, nil
 	}
 	if relayInfo == nil {
@@ -72,6 +77,7 @@ func SettleMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.M
 	}
 
 	result, billingErr := postConsumeQuotaWithResult(relayInfo, task.Quota, 0, true)
+	task.ChargeGuardBillingReady = true
 	if !result.FundingApplied {
 		task.Quota = 0
 		task.TokenId = 0
@@ -90,6 +96,59 @@ func SettleMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.M
 		return true, errors.Join(billingErr, fmt.Errorf("update Midjourney billing state: %w", updateErr))
 	}
 	return true, billingErr
+}
+
+// PrepareMidjourneyChargeGuard fences new asynchronous tasks from old keys and
+// from a manual monitor reset while their provider work is still running.
+func PrepareMidjourneyChargeGuard(c *gin.Context, task *model.Midjourney, info *relaycommon.RelayInfo) {
+	if c == nil || task == nil || info == nil || info.IsPlayground || info.IsChannelTest || c.GetBool("token_charge_guard_disabled") {
+		return
+	}
+	if value, exists := c.Get("token_charge_guard_epoch"); exists {
+		if epoch, ok := value.(int64); ok {
+			task.ChargeGuardEpoch = common.GetPointer(epoch)
+			task.ChargeGuardTokenId = info.TokenId
+		}
+	}
+}
+
+// FinalizeMidjourneyChargeGuard observes only a terminal task after its final
+// charge or refund. The durable marker lets polling recover interrupted work.
+func FinalizeMidjourneyChargeGuard(ctx context.Context, task *model.Midjourney) error {
+	if task == nil || task.ChargeGuardEpoch == nil || task.ChargeGuardTokenId <= 0 || task.ChargeGuardRecorded {
+		return nil
+	}
+	if !task.ChargeGuardBillingReady || (task.Status != "SUCCESS" && task.Status != "FAILURE" && task.Progress != "100%") {
+		return errors.New("Midjourney charge is not finalized")
+	}
+	if task.Status == "FAILURE" && task.Quota != 0 {
+		return errors.New("Midjourney charge refund is not finalized")
+	}
+	return task.RecordFinalChargeGuard()
+}
+
+// CheckMidjourneyChargeGuard is read-only: fetching an old task must not add it
+// to the rolling window again or expose success before settlement finishes.
+func CheckMidjourneyChargeGuard(c *gin.Context, task *model.Midjourney) *types.NewAPIError {
+	if task == nil || task.ChargeGuardEpoch == nil || task.ChargeGuardTokenId <= 0 ||
+		(task.Status != "SUCCESS" && task.Status != "FAILURE" && task.Progress != "100%") {
+		return nil
+	}
+	guard, loadErr := model.GetTokenChargeGuard(task.ChargeGuardTokenId)
+	if loadErr != nil {
+		err := newTokenChargeGuardUnavailableError()
+		c.Set(chargeGuardErrorKey, err)
+		return err
+	}
+	if guard.Disabled || guard.Epoch != *task.ChargeGuardEpoch {
+		return nil
+	}
+	if !task.ChargeGuardRecorded {
+		err := newTokenChargeGuardUnavailableError()
+		c.Set(chargeGuardErrorKey, err)
+		return err
+	}
+	return CheckTokenChargeGuard(c, task.ChargeGuardTokenId, *task.ChargeGuardEpoch)
 }
 
 // RefundMidjourneyQuota reverses every accounting element recorded for a billed legacy task.

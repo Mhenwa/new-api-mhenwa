@@ -48,6 +48,17 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 	taskM := make(map[string]*model.Midjourney)
 	nullTaskIds := make([]int, 0)
 	for _, task := range tasks {
+		if task.ChargeGuardEpoch != nil {
+			if !task.ChargeGuardBillingReady {
+				continue
+			}
+			if task.Status == "SUCCESS" || task.Status == "FAILURE" || task.Progress == "100%" {
+				if err := service.FinalizeMidjourneyChargeGuard(ctx, task); err != nil {
+					logger.LogError(ctx, common.LogText("failed to finalize Midjourney charge monitoring: %s", err.Error()))
+				}
+				continue
+			}
+		}
 		if task.MjId == "" {
 			// 统计失败的未完成任务
 			nullTaskIds = append(nullTaskIds, task.Id)
@@ -205,6 +216,7 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 			if (task.Progress != "100%" && responseItem.FailReason != "") || (task.Progress == "100%" && task.Status == "FAILURE") {
 				logger.LogInfo(ctx, common.LogText("%s failed: %s", task.MjId, task.FailReason))
 				task.Progress = "100%"
+				task.Status = "FAILURE"
 				if task.Quota != 0 {
 					shouldReturnQuota = true
 				}
@@ -214,6 +226,11 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 				logger.LogError(ctx, common.LogText("UpdateMidjourneyTask task error: %s", err.Error()))
 			} else if won && shouldReturnQuota {
 				service.RefundMidjourneyQuota(ctx, task, "Composition failed")
+			}
+			if err == nil && won && (task.Status == "SUCCESS" || task.Status == "FAILURE" || task.Progress == "100%") {
+				if err := service.FinalizeMidjourneyChargeGuard(ctx, task); err != nil {
+					logger.LogError(ctx, common.LogText("failed to finalize Midjourney charge monitoring: %s", err.Error()))
+				}
 			}
 		}
 	}

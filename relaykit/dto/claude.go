@@ -691,6 +691,30 @@ type ClaudeUsage struct {
 	// subset of output_tokens, which stays the billed total.
 	OutputTokensDetails *ClaudeOutputTokensDetails `json:"output_tokens_details,omitempty"`
 	BillingUsage        *BillingUsage              `json:"billing_usage,omitempty"`
+	HasCacheUsageFields bool                       `json:"-"`
+}
+
+// UnmarshalJSON retains cache-read presence so explicit zero observations can
+// be used by monitoring while omitted reads remain unknown. Cache writes do not
+// establish a cache hit count.
+func (u *ClaudeUsage) UnmarshalJSON(data []byte) error {
+	type alias ClaudeUsage
+	decoded := alias(*u)
+	decoded.CacheReadInputTokens = 0
+	var raw struct {
+		*alias
+		CacheReadInputTokens *int `json:"cache_read_input_tokens"`
+	}
+	raw.alias = &decoded
+	if err := kitutil.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	decoded.HasCacheUsageFields = raw.CacheReadInputTokens != nil
+	if raw.CacheReadInputTokens != nil {
+		decoded.CacheReadInputTokens = *raw.CacheReadInputTokens
+	}
+	*u = ClaudeUsage(decoded)
+	return nil
 }
 
 type ClaudeOutputTokensDetails struct {

@@ -396,6 +396,159 @@ func TestUpdateBatchTasksSettlesTieredUsageForTerminalStates(t *testing.T) {
 	}
 }
 
+func TestTaskChargeGuardUsesFinalChargeAndOriginatingEpoch(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		status      model.TaskStatus
+		actual      int
+		legacy      bool
+		staleEpoch  bool
+		wantTripped bool
+	}{
+		{name: "adjusted below threshold", status: model.TaskStatusSuccess, actual: 100},
+		{name: "adjusted above threshold", status: model.TaskStatusSuccess, actual: 300, wantTripped: true},
+		{name: "refunded failure", status: model.TaskStatusFailure},
+		{name: "pre-feature task is ignored", status: model.TaskStatusSuccess, actual: 300, legacy: true},
+		{name: "completion from previous configuration is ignored", status: model.TaskStatusSuccess, actual: 300, staleEpoch: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			truncate(t)
+			const userID, tokenID, channelID = 641, 641, 641
+			seedUser(t, userID, 10_000)
+			seedToken(t, tokenID, userID, "task-charge-guard-fixture", 10_000)
+			require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", tokenID).Updates(map[string]any{
+				"charge_guard_window": 2, "charge_guard_max": 0, "charge_guard_threshold": 150,
+			}).Error)
+			token, err := model.GetTokenById(tokenID)
+			require.NoError(t, err)
+			seedTaskPollingChannel(t, channelID, true)
+			task := makeTask(userID, channelID, 500, tokenID, BillingSourceWallet, 0)
+			task.TaskID = "task_charge_guard"
+			task.PrivateData.UpstreamTaskID = "upstream_charge_guard"
+			if !test.legacy {
+				task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+			}
+			if test.staleEpoch {
+				require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", tokenID).Update("charge_guard_epoch", token.ChargeGuardEpoch+1).Error)
+			}
+			expression := `tier("actual", u("units"))`
+			task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
+				ExprString: expression, ExprHash: billingexpr.ExprHashString(expression),
+				GroupRatio: 1, QuotaPerUnit: 1, ExprVersion: 1, TaskUsageBilling: true,
+			}
+			require.NoError(t, model.DB.Create(task).Error)
+			upstreamID := task.GetUpstreamTaskID()
+			adaptor := &batchPollingAdaptor{results: map[string]*BatchTaskResult{
+				upstreamID: {TaskInfo: relaycommon.TaskInfo{TaskID: upstreamID, Status: string(test.status), UsageFacts: map[string]any{"units": float64(test.actual)}}},
+			}}
+			require.NoError(t, UpdateBatchTasks(context.Background(), adaptor, map[int][]string{channelID: {upstreamID}}, map[string]*model.Task{upstreamID: task}))
+			token, err = model.GetTokenById(tokenID)
+			require.NoError(t, err)
+			assert.Equal(t, test.wantTripped, token.ChargeGuardTripped)
+			if test.wantTripped {
+				assert.Equal(t, common.TokenStatusDisabled, token.Status)
+			}
+			var stored model.Task
+			require.NoError(t, model.DB.First(&stored, task.ID).Error)
+			assert.Equal(t, test.actual, stored.Quota)
+			assert.Equal(t, !test.legacy, stored.PrivateData.ChargeGuardRecorded)
+			assert.Equal(t, 10_000+500-test.actual, getUserQuota(t, userID))
+			assert.Equal(t, 10_000+500-test.actual, getTokenRemainQuota(t, tokenID))
+		})
+	}
+}
+
+func TestTaskChargeGuardCompletionMarkerPreservesLatestPrivateData(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID = 644, 644, 644
+	seedUser(t, userID, 10_000)
+	seedToken(t, tokenID, userID, "task-charge-guard-marker", 10_000)
+	token, err := model.GetTokenById(tokenID)
+	require.NoError(t, err)
+	task := makeTask(userID, channelID, 300, tokenID, BillingSourceWallet, 0)
+	task.TaskID = "task_charge_guard_marker"
+	task.Status = model.TaskStatusSuccess
+	task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+	require.NoError(t, model.DB.Create(task).Error)
+
+	// The finalizer still has its earlier snapshot while another writer has
+	// published newer result/billing metadata. The completion flag is a merge.
+	latest := task.PrivateData
+	latest.ResultURL = "https://cdn.example/new-result"
+	latest.PluginState = []byte(`{"revision":2}`)
+	require.NoError(t, model.DB.Model(&model.Task{}).Where("id = ?", task.ID).Update("private_data", latest).Error)
+	recordFinalizedTaskChargeGuard(context.Background(), task)
+	require.True(t, task.PrivateData.ChargeGuardRecorded)
+	var stored model.Task
+	require.NoError(t, model.DB.First(&stored, task.ID).Error)
+	assert.True(t, stored.PrivateData.ChargeGuardRecorded)
+	assert.Equal(t, latest.ResultURL, stored.PrivateData.ResultURL)
+	assert.JSONEq(t, string(latest.PluginState), string(stored.PrivateData.PluginState))
+	assert.Equal(t, task.Quota, stored.Quota)
+	assert.Equal(t, task.Status, stored.Status)
+}
+
+func TestTaskChargeGuardRepeatedTerminalPollCountsOnce(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID = 642, 642, 642
+	seedUser(t, userID, 10_000)
+	seedToken(t, tokenID, userID, "task-charge-guard-once-fixture", 10_000)
+	seedTaskPollingChannel(t, channelID, true)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", tokenID).Updates(map[string]any{
+		"charge_guard_window": 2, "charge_guard_max": 1, "charge_guard_threshold": 150,
+	}).Error)
+	token, err := model.GetTokenById(tokenID)
+	require.NoError(t, err)
+	for index, id := range []string{"first", "second"} {
+		task := makeTask(userID, channelID, 300, tokenID, BillingSourceWallet, 0)
+		task.TaskID = "task_charge_guard_" + id
+		task.PrivateData.UpstreamTaskID = "upstream_charge_guard_" + id
+		task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+		task.PrivateData.BillingContext.PerCallBilling = true
+		require.NoError(t, model.DB.Create(task).Error)
+		upstreamID := task.GetUpstreamTaskID()
+		adaptor := &batchPollingAdaptor{results: map[string]*BatchTaskResult{
+			upstreamID: {TaskInfo: relaycommon.TaskInfo{TaskID: upstreamID, Status: model.TaskStatusSuccess}},
+		}}
+		for range 2 {
+			require.NoError(t, UpdateBatchTasks(context.Background(), adaptor, map[int][]string{channelID: {upstreamID}}, map[string]*model.Task{upstreamID: task}))
+		}
+		token, err = model.GetTokenById(tokenID)
+		require.NoError(t, err)
+		assert.Equal(t, index == 1, token.ChargeGuardTripped)
+	}
+}
+
+func TestTaskChargeGuardTimeoutRefundCountsAsZeroInRecentWindow(t *testing.T) {
+	truncate(t)
+	const userID, tokenID, channelID = 643, 643, 643
+	seedUser(t, userID, 10_000)
+	seedToken(t, tokenID, userID, "task-charge-guard-timeout", 10_000)
+	require.NoError(t, model.DB.Model(&model.Token{}).Where("id = ?", tokenID).Updates(map[string]any{
+		"charge_guard_window": 2, "charge_guard_max": 1, "charge_guard_threshold": 150,
+	}).Error)
+	token, err := model.GetTokenById(tokenID)
+	require.NoError(t, err)
+	tripped, err := model.RecordTokenCharge(tokenID, token.ChargeGuardEpoch, "before-timeout", 300)
+	require.NoError(t, err)
+	require.False(t, tripped)
+	task := makeTask(userID, channelID, 500, tokenID, BillingSourceWallet, 0)
+	task.TaskID = "task_charge_guard_timeout"
+	task.Status = model.TaskStatusInProgress
+	task.SubmitTime = time.Now().Add(-2 * time.Minute).Unix()
+	task.PrivateData.ChargeGuardEpoch = common.GetPointer(token.ChargeGuardEpoch)
+	require.NoError(t, model.DB.Create(task).Error)
+	previousTimeout := constant.TaskTimeoutMinutes
+	constant.TaskTimeoutMinutes = 1
+	t.Cleanup(func() { constant.TaskTimeoutMinutes = previousTimeout })
+	sweepTimedOutTasks(context.Background())
+	tripped, err = model.RecordTokenCharge(tokenID, token.ChargeGuardEpoch, "after-timeout", 300)
+	require.NoError(t, err)
+	assert.False(t, tripped, "a completed zero-charge timeout must displace the old expensive request")
+	assert.Equal(t, 10_500, getUserQuota(t, userID))
+	assert.Equal(t, 10_500, getTokenRemainQuota(t, tokenID))
+}
+
 func TestUpdateBatchTasksRefundsFailedTieredTask(t *testing.T) {
 	truncate(t)
 

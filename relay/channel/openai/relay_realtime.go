@@ -175,14 +175,7 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 				if realtimeEvent.Type == dto.RealtimeEventTypeResponseDone {
 					realtimeUsage := realtimeEvent.Response.Usage
 					if realtimeUsage != nil {
-						usage.TotalTokens += realtimeUsage.TotalTokens
-						usage.InputTokens += realtimeUsage.InputTokens
-						usage.OutputTokens += realtimeUsage.OutputTokens
-						usage.InputTokenDetails.AudioTokens += realtimeUsage.InputTokenDetails.AudioTokens
-						usage.InputTokenDetails.CachedTokens += realtimeUsage.InputTokenDetails.CachedTokens
-						usage.InputTokenDetails.TextTokens += realtimeUsage.InputTokenDetails.TextTokens
-						usage.OutputTokenDetails.AudioTokens += realtimeUsage.OutputTokenDetails.AudioTokens
-						usage.OutputTokenDetails.TextTokens += realtimeUsage.OutputTokenDetails.TextTokens
+						mergeRealtimeUsage(usage, realtimeUsage)
 						quota, err = preConsumeUsage(c, info, usage, sumUsage)
 						if err != nil {
 							errChan <- fmt.Errorf("error consume usage: %v", err)
@@ -283,14 +276,28 @@ func preConsumeUsage(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.R
 		return 0, fmt.Errorf("invalid usage pointer")
 	}
 
-	totalUsage.TotalTokens += usage.TotalTokens
-	totalUsage.InputTokens += usage.InputTokens
-	totalUsage.OutputTokens += usage.OutputTokens
-	totalUsage.InputTokenDetails.CachedTokens += usage.InputTokenDetails.CachedTokens
-	totalUsage.InputTokenDetails.TextTokens += usage.InputTokenDetails.TextTokens
-	totalUsage.InputTokenDetails.AudioTokens += usage.InputTokenDetails.AudioTokens
-	totalUsage.OutputTokenDetails.TextTokens += usage.OutputTokenDetails.TextTokens
-	totalUsage.OutputTokenDetails.AudioTokens += usage.OutputTokenDetails.AudioTokens
+	mergeRealtimeUsage(totalUsage, usage)
 	// clear usage
 	return service.PreWssConsumeQuota(ctx, info, usage)
+}
+
+// A connection's rate is reliable only when every contributing input has a
+// cache report. Mixing local estimates or missing reports with known counts
+// must not turn the missing portion into zero cache hits.
+func mergeRealtimeUsage(total, incoming *dto.RealtimeUsage) {
+	if incoming.InputTokens > 0 {
+		known := incoming.InputTokenDetails.CachedTokensPresent || incoming.InputTokenDetails.CachedTokens > 0
+		if total.InputTokens > 0 {
+			known = known && total.InputTokenDetails.CachedTokensPresent
+		}
+		total.InputTokenDetails.CachedTokensPresent = known
+	}
+	total.TotalTokens += incoming.TotalTokens
+	total.InputTokens += incoming.InputTokens
+	total.OutputTokens += incoming.OutputTokens
+	total.InputTokenDetails.CachedTokens += incoming.InputTokenDetails.CachedTokens
+	total.InputTokenDetails.TextTokens += incoming.InputTokenDetails.TextTokens
+	total.InputTokenDetails.AudioTokens += incoming.InputTokenDetails.AudioTokens
+	total.OutputTokenDetails.TextTokens += incoming.OutputTokenDetails.TextTokens
+	total.OutputTokenDetails.AudioTokens += incoming.OutputTokenDetails.AudioTokens
 }

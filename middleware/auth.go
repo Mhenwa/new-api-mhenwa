@@ -587,12 +587,16 @@ func TokenAuth() func(c *gin.Context) {
 				common.SysLog(common.LogText("TokenAuth ValidateUserToken database error: %s", err.Error()))
 				abortWithOpenAiMessage(c, http.StatusInternalServerError,
 					common.TranslateMessage(c, i18n.MsgDatabaseError))
+			} else if errors.Is(err, model.ErrTokenChargeGuard) {
+				abortWithOpenAiMessage(c, http.StatusForbidden, model.ErrTokenChargeGuard.Error(), types.ErrorCode("abnormal_charge_detected"))
 			} else {
 				abortWithOpenAiMessage(c, http.StatusUnauthorized,
 					common.TranslateMessage(c, i18n.MsgTokenInvalid))
 			}
 			return
 		}
+		c.Set("token_charge_guard_epoch", token.ChargeGuardEpoch)
+		c.Set("token_charge_guard_disabled", token.ChargeGuardDisabled)
 
 		allowIps := token.GetIpLimits()
 		if len(allowIps) > 0 {
@@ -653,6 +657,8 @@ func TokenAuth() func(c *gin.Context) {
 		if err != nil {
 			return
 		}
+		finishChargeGuard := service.BeginTokenChargeGuardResponse(c)
+		defer finishChargeGuard()
 		c.Next()
 	}
 }
