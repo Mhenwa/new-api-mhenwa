@@ -606,6 +606,27 @@ type GeminiUsageMetadata struct {
 	ToolUsePromptTokensDetails []GeminiPromptTokensDetails `json:"toolUsePromptTokensDetails"`
 	CandidatesTokensDetails    []GeminiPromptTokensDetails `json:"candidatesTokensDetails"`
 	BillingUsage               *BillingUsage               `json:"billing_usage,omitempty"`
+	HasCachedContentTokenCount bool                        `json:"-"`
+}
+
+func (m *GeminiUsageMetadata) UnmarshalJSON(data []byte) error {
+	type alias GeminiUsageMetadata
+	decoded := alias(*m)
+	decoded.CachedContentTokenCount = 0
+	var raw struct {
+		*alias
+		CachedContentTokenCount *int `json:"cachedContentTokenCount"`
+	}
+	raw.alias = &decoded
+	if err := kitutil.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	decoded.HasCachedContentTokenCount = raw.CachedContentTokenCount != nil
+	if raw.CachedContentTokenCount != nil {
+		decoded.CachedContentTokenCount = *raw.CachedContentTokenCount
+	}
+	*m = GeminiUsageMetadata(decoded)
+	return nil
 }
 
 type GeminiPromptTokensDetails struct {

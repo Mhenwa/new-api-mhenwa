@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -24,6 +25,25 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestRealtimeAggregateCacheRateRequiresEveryInputReport(t *testing.T) {
+	known := &dto.RealtimeUsage{InputTokens: 100, InputTokenDetails: dto.InputTokenDetails{CachedTokens: 20, CachedTokensPresent: true}}
+	unknown := &dto.RealtimeUsage{InputTokens: 100}
+
+	aggregate := &dto.RealtimeUsage{}
+	mergeRealtimeUsage(aggregate, known)
+	mergeRealtimeUsage(aggregate, unknown)
+	assert.False(t, aggregate.InputTokenDetails.CachedTokensPresent, "missing cache details from one response keep the connection rate unknown")
+	assert.Equal(t, 20, aggregate.InputTokenDetails.CachedTokens, "cache token totals remain available for billing and diagnostics")
+	assert.Equal(t, 200, aggregate.InputTokens)
+
+	allKnown := &dto.RealtimeUsage{}
+	mergeRealtimeUsage(allKnown, known)
+	mergeRealtimeUsage(allKnown, &dto.RealtimeUsage{InputTokens: 100, InputTokenDetails: dto.InputTokenDetails{CachedTokensPresent: true}})
+	assert.True(t, allKnown.InputTokenDetails.CachedTokensPresent)
+	assert.Equal(t, 20, allKnown.InputTokenDetails.CachedTokens)
+	assert.Equal(t, 200, allKnown.InputTokens)
+}
 
 func TestChargeGuardRealtimeCountsFinalChargePerWebSocketConnection(t *testing.T) {
 	oldDB, oldLogDB, oldRedis, oldBatch := model.DB, model.LOG_DB, common.RedisEnabled, common.BatchUpdateEnabled

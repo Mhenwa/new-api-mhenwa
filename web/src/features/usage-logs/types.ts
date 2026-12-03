@@ -272,6 +272,8 @@ export interface LogOtherData {
   text_input?: number
   text_output?: number
   cache_tokens?: number
+  // Effective input-token cache hit rate for this request (0-100); absent means unknown.
+  cache_hit_rate?: number
   image_cache_tokens?: number
   billing_tokens?: Record<string, number>
   cache_creation_tokens?: number
@@ -366,7 +368,6 @@ export interface LogOtherData {
   subscription_remain?: number
   subscription_total?: number
 }
-
 /**
  * Log statistics data
  */

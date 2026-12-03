@@ -1,6 +1,5 @@
 /*
 Copyright (C) 2023-2026 QuantumNous
-
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as
 published by the Free Software Foundation, either version 3 of the
@@ -958,4 +957,19 @@ export const STATIC_I18N_KEYS = [
   'Charge monitoring window must be between 1 and 1000 requests',
   'Charge monitoring count must be non-negative and less than the request window',
   'Charge monitoring threshold is outside the valid quota range',
+  'Cache Hit Rate',
+  'Cache request window must be a whole number between 1 and 1000',
+  'Allowed low-cache requests must be a whole number from 0 to n minus 1',
+  'Cache hit rate threshold must be between 0 and 100',
+  // Wallet referral cashback history.
+  'Balance Before → After',
+  'Cashback',
+  'Cashback History',
+  'Date',
+  'Failed to load cashback history',
+  'New cashback records will appear here',
+  'No cashback records yet',
+  'Page {{page}} of {{total}}',
+  'Recharge Amount',
+  'Referred User',
 ] as const

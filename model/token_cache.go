@@ -19,6 +19,9 @@ func (token Token) cacheMAC() (string, error) {
 	token.ChargeGuardDisabled, token.ChargeGuardTripped, token.ChargeGuardReset = false, false, false
 	token.ChargeGuardStatusOnly = false
 	token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = 0, 0, 0
+	token.ChargeGuardCostDisabled, token.ChargeGuardCacheEnabled = false, false
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 0, 0, 0
+	token.ChargeGuardCacheState = ""
 	token.ChargeGuardEpoch, token.ChargeGuardState = 0, ""
 	if token.AllowIps != nil && *token.AllowIps == "" {
 		token.AllowIps = nil

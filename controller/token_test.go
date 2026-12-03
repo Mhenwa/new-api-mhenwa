@@ -659,6 +659,14 @@ func TestTokenChargeGuardAPIConfigurationAndReset(t *testing.T) {
 	assert.Equal(t, 10, token.ChargeGuardWindow)
 	assert.Equal(t, 4, token.ChargeGuardMax)
 	assert.Equal(t, 750000, token.ChargeGuardThreshold)
+	assert.True(t, token.ChargeGuardCostDisabled, "new keys disable the monetary rule by default")
+	assert.True(t, token.ChargeGuardCacheEnabled, "new keys enable the cache rule by default")
+	assert.Equal(t, model.DefaultChargeGuardCacheWindow, token.ChargeGuardCacheWindow)
+	assert.Equal(t, model.DefaultChargeGuardCacheMax, token.ChargeGuardCacheMax)
+	assert.Equal(t, float64(model.DefaultChargeGuardCacheThreshold), token.ChargeGuardCacheThreshold)
+	// This test exercises the monetary-only branch explicitly after verifying
+	// that newly created keys default to cache-only monitoring.
+	body["charge_guard_cost_disabled"], body["charge_guard_cache_enabled"] = false, false
 	body["id"], body["charge_guard_window"], body["charge_guard_max"], body["charge_guard_threshold"] = token.Id, 3, 0, 100
 	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 1)
 	UpdateToken(ctx)
@@ -703,6 +711,12 @@ func TestTokenChargeGuardAPIRejectsInvalidPolicy(t *testing.T) {
 		{"count equal window", map[string]any{"charge_guard_window": 4, "charge_guard_max": 4}},
 		{"zero threshold", map[string]any{"charge_guard_threshold": 0}},
 		{"huge threshold", map[string]any{"charge_guard_threshold": int64(common.MaxQuota) + 1}},
+		{"zero cache window", map[string]any{"charge_guard_cache_window": 0}},
+		{"oversized cache window", map[string]any{"charge_guard_cache_window": 1001}},
+		{"negative cache count", map[string]any{"charge_guard_cache_max": -1}},
+		{"cache count equal window", map[string]any{"charge_guard_cache_window": 4, "charge_guard_cache_max": 4}},
+		{"negative cache threshold", map[string]any{"charge_guard_cache_threshold": -0.1}},
+		{"oversized cache threshold", map[string]any{"charge_guard_cache_threshold": 100.1}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := setupTokenControllerTestDB(t)
@@ -716,6 +730,63 @@ func TestTokenChargeGuardAPIRejectsInvalidPolicy(t *testing.T) {
 			assert.Zero(t, count)
 		})
 	}
+}
+
+func TestTokenChargeGuardAPIPreservesOmittedCachePolicyAndAppliesExplicitZeros(t *testing.T) {
+	db := setupTokenControllerTestDB(t)
+	body := map[string]any{
+		"name": "cache-monitor", "expired_time": -1, "unlimited_quota": true,
+		"charge_guard_cost_disabled": true, "charge_guard_cache_enabled": true,
+		"charge_guard_cache_window": 6, "charge_guard_cache_max": 2, "charge_guard_cache_threshold": 37.5,
+	}
+	ctx, recorder := newAuthenticatedContext(t, http.MethodPost, "/api/token/", body, 1)
+	AddToken(ctx)
+	response := decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	var token model.Token
+	require.NoError(t, db.Where("name = ?", "cache-monitor").First(&token).Error)
+	assert.True(t, token.ChargeGuardCostDisabled)
+	assert.True(t, token.ChargeGuardCacheEnabled)
+	assert.Equal(t, 6, token.ChargeGuardCacheWindow)
+	assert.Equal(t, 2, token.ChargeGuardCacheMax)
+	assert.Equal(t, 37.5, token.ChargeGuardCacheThreshold)
+
+	// An older client editing a token has no fields for the new branches.
+	body = map[string]any{"id": token.Id, "name": "cache-monitor", "expired_time": -1, "unlimited_quota": true}
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 1)
+	UpdateToken(ctx)
+	response = decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	guard, err := model.GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	assert.True(t, guard.CostDisabled)
+	assert.True(t, guard.CacheEnabled)
+	assert.Equal(t, 6, guard.CacheWindow)
+	assert.Equal(t, 2, guard.CacheMax)
+	assert.Equal(t, 37.5, guard.CacheThreshold)
+	assert.Equal(t, token.ChargeGuardEpoch, guard.Epoch, "an omitted policy does not reset either window")
+
+	body["charge_guard_cost_disabled"], body["charge_guard_cache_enabled"] = false, false
+	body["charge_guard_cache_max"], body["charge_guard_cache_threshold"] = 0, 0
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 1)
+	UpdateToken(ctx)
+	response = decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	var returned model.Token
+	require.NoError(t, common.Unmarshal(response.Data, &returned))
+	assert.False(t, returned.ChargeGuardCostDisabled)
+	assert.False(t, returned.ChargeGuardCacheEnabled)
+	assert.Zero(t, returned.ChargeGuardCacheMax)
+	assert.Zero(t, returned.ChargeGuardCacheThreshold)
+	updated, err := model.GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	assert.Greater(t, updated.Epoch, guard.Epoch)
+
+	// Other users must not be able to change these policies.
+	ctx, recorder = newAuthenticatedContext(t, http.MethodPut, "/api/token/", body, 2)
+	UpdateToken(ctx)
+	assert.False(t, decodeAPIResponse(t, recorder).Success)
+	assert.NotContains(t, recorder.Body.String(), token.Key)
 }
 
 func TestGetTokenUsageFollowsTheUserQuotaSwitchAndIPWhitelist(t *testing.T) {
@@ -902,6 +973,8 @@ func verifyPlaygroundToken(t *testing.T) {
 		assert.Equal(t, "GPT 生图", token.Group)
 		assert.True(t, token.UnlimitedQuota)
 		assert.EqualValues(t, -1, token.ExpiredTime)
+		assert.True(t, token.ChargeGuardCostDisabled)
+		assert.True(t, token.ChargeGuardCacheEnabled)
 		assert.Equal(t, "sk-"+token.Key, result.Key)
 		assert.Contains(t, response.Header().Get("Cache-Control"), "no-store")
 		second := decodeAPIResponse(t, playgroundTokenRequest(router, jwt, sameOrigin, "{}"))
@@ -1150,8 +1223,9 @@ func verifyAPITokenAudit(t *testing.T) {
 		{name: "normalized update", method: "PUT", path: "/", body: `{"id":$id,"name":"renamed","expired_time":-1,"remain_quota":200,"unlimited_quota":true,"group":"default","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"renamed","changed_fields":["name","remain_quota","group","cross_group_retry","auto_groups"]}`},
 		{name: "configuration values stay private", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":42,"remain_quota":100,"unlimited_quota":false,"model_limits_enabled":true,"model_limits":"private-model-configuration","allow_ips":"203.0.113.57","group":"auto","cross_group_retry":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["expired_time","unlimited_quota","model_limits_enabled","model_limits","allow_ips"]}`},
 		{name: "unchanged update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":""}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
-		{name: "explicit default charge monitoring is unchanged", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_disabled":false,"charge_guard_window":10,"charge_guard_max":4,"charge_guard_threshold":750000}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
+		{name: "explicit default charge monitoring is unchanged", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_disabled":false,"charge_guard_window":10,"charge_guard_max":4,"charge_guard_threshold":750000,"charge_guard_cost_disabled":false,"charge_guard_cache_enabled":false,"charge_guard_cache_window":10,"charge_guard_cache_max":4,"charge_guard_cache_threshold":50}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":[]}`},
 		{name: "charge monitoring configuration update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_disabled":true,"charge_guard_window":20,"charge_guard_max":2,"charge_guard_threshold":1250000}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["charge_guard_disabled","charge_guard_window","charge_guard_max","charge_guard_threshold"]}`},
+		{name: "cache monitoring configuration update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","charge_guard_cost_disabled":true,"charge_guard_cache_enabled":true,"charge_guard_cache_window":20,"charge_guard_cache_max":2,"charge_guard_cache_threshold":37.5}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["charge_guard_cost_disabled","charge_guard_cache_enabled","charge_guard_cache_window","charge_guard_cache_max","charge_guard_cache_threshold"]}`},
 		{name: "user quota query update", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","allow_user_quota_query":true}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["allow_user_quota_query"]}`},
 		{name: "successful response exceeds audit buffer", method: "PUT", path: "/", body: `{"id":$id,"name":"owned","expired_time":-1,"remain_quota":100,"unlimited_quota":true,"group":"auto","cross_group_retry":true,"allow_ips":"","model_limits":"` + strings.Repeat("m", 64*1024-128) + `"}`, action: "token.update", success: true, params: `{"id":$id,"name":"owned","changed_fields":["model_limits"]}`},
 		{name: "update storage failure", method: "PUT", path: "/", body: `{"id":$id,"name":"failed-rename","unlimited_quota":true}`, action: "token.update", params: `{"id":$id,"name":"owned"}`, failWrite: true},

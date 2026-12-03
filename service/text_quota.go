@@ -400,6 +400,10 @@ func usageSemanticFromUsage(relayInfo *relaycommon.RelayInfo, usage *dto.Usage) 
 func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, extraContent []*common.Message) {
 	originUsage := usage
 	billingUsage := effectiveBillingUsage(usage)
+	setCacheHitRateOnContext(ctx, relayInfo, billingUsage)
+	if common.GetContextKeyBool(ctx, constant.ContextKeyLocalCountTokens) {
+		setTokenChargeGuardCacheHitRate(ctx, nil)
+	}
 	if usage == nil {
 		extraContent = append(extraContent, common.NewMessage("Upstream returned no usage"))
 	}
@@ -521,6 +525,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 		other.SetPublic("cache_creation_tokens_12h", summary.CacheCreationTokens12h)
 		other.SetPublic("cache_creation_ratio_12h", summary.CacheCreationRatio12h)
 	}
+	appendCacheHitRateLogInfo(ctx, other)
 	cacheWriteTokens := cacheWriteTokensTotal(summary)
 	if cacheWriteTokens > 0 {
 		// cache_write_tokens: normalized cache creation total for UI display.

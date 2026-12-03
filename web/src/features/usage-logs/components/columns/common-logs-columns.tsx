@@ -73,6 +73,7 @@ import {
   isPerCallBilling,
 } from '../../lib/utils'
 import type { LogOtherData } from '../../types'
+import { CacheHitRateDisplay } from '../cache-hit-rate-display'
 import { DetailsDialog } from '../dialogs/details-dialog'
 import { LogCostDisplay } from '../log-cost-display'
 import { ModelBadge } from '../model-badge'
@@ -775,6 +776,19 @@ export function useCommonLogsColumns(
             </div>
           )
         },
+      },
+      {
+        accessorKey: 'cache_hit_rate',
+        header: t('Cache Hit Rate'),
+        cell: ({ row }) => {
+          const log = row.original
+          if (!isDisplayableLogType(log.type)) return null
+
+          const other = parseLogOther(log.other)
+          return <CacheHitRateDisplay value={other?.cache_hit_rate} />
+        },
+        meta: { label: t('Cache Hit Rate') },
+        size: 130,
       },
       {
         accessorKey: 'quota',

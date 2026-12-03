@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"sync"
 	"testing"
@@ -16,6 +17,152 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+func TestTokenChargeGuardCacheBranchUsesIndependentWindowAndAND(t *testing.T) {
+	token := newChargeGuardTestToken(t)
+	token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = 2, 0, 100
+	token.ChargeGuardCacheEnabled = true
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 2, 0, 50
+	require.NoError(t, token.Update())
+	snapshot, err := GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+
+	cacheHit := 60.0
+	tripped, err := RecordTokenCharge(token.Id, snapshot.Epoch, "cost-only", 101, &cacheHit)
+	require.NoError(t, err)
+	assert.False(t, tripped, "the cost branch alone must not trip while the cache branch is below its count")
+
+	cacheHit = 49
+	tripped, err = RecordTokenCharge(token.Id, snapshot.Epoch, "both", 101, &cacheHit)
+	require.NoError(t, err)
+	assert.True(t, tripped, "both enabled branches must satisfy their thresholds before tripping")
+	var stored Token
+	require.NoError(t, DB.First(&stored, token.Id).Error)
+	assert.Equal(t, common.TokenStatusDisabled, stored.Status)
+}
+
+func TestTokenChargeGuardCacheBranchCanRunAloneAndSkipsMissingRates(t *testing.T) {
+	token := newChargeGuardTestToken(t)
+	token.ChargeGuardCostDisabled = true
+	token.ChargeGuardCacheEnabled = true
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 2, 0, 50
+	require.NoError(t, token.Update())
+	snapshot, err := GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+
+	tripped, err := RecordTokenCharge(token.Id, snapshot.Epoch, "missing", 0)
+	require.NoError(t, err)
+	assert.False(t, tripped, "a missing cache rate is not a zero-percent observation")
+	hit := 49.0
+	tripped, err = RecordTokenCharge(token.Id, snapshot.Epoch, "low", 0, &hit)
+	require.NoError(t, err)
+	assert.True(t, tripped)
+	var stored Token
+	require.NoError(t, DB.First(&stored, token.Id).Error)
+	var events []tokenCacheGuardEvent
+	require.NoError(t, common.UnmarshalJsonStr(stored.ChargeGuardCacheState, &events))
+	assert.Len(t, events, 1)
+}
+
+func TestTokenChargeGuardIndependentWindowsRetainKnownCacheObservations(t *testing.T) {
+	token := newChargeGuardTestToken(t)
+	token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = 1, 0, 100
+	token.ChargeGuardCacheEnabled = true
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 3, 1, 50
+	require.NoError(t, token.Update())
+	epoch := token.ChargeGuardEpoch
+	low, high := 20.0, 80.0
+	for _, item := range []struct {
+		id    string
+		quota int
+		rate  *float64
+	}{
+		{"low-cache-cheap", 0, &low},
+		{"high-cache-expensive", 101, &high},
+		{"missing-cheap-1", 0, nil},
+		{"missing-cheap-2", 0, nil},
+		{"missing-cheap-3", 0, nil},
+		{"second-low-cheap", 0, &low},
+	} {
+		tripped, err := RecordTokenCharge(token.Id, epoch, item.id, item.quota, item.rate)
+		require.NoError(t, err)
+		assert.False(t, tripped, "both independent branch conditions must hold at the same time")
+	}
+	tripped, err := RecordTokenCharge(token.Id, epoch, "last-expensive", 101)
+	require.NoError(t, err)
+	assert.True(t, tripped, "unknown usage did not advance the known-cache window")
+}
+
+func TestTokenChargeGuardPolicyChangesResetBothWindowsAndFenceOldCompletions(t *testing.T) {
+	token := newChargeGuardTestToken(t)
+	token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = 3, 2, 100
+	token.ChargeGuardCacheEnabled = true
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 3, 2, 50
+	require.NoError(t, token.Update())
+	oldEpoch := token.ChargeGuardEpoch
+	low := 0.0
+	_, err := RecordTokenCharge(token.Id, oldEpoch, "before-change", 101, &low)
+	require.NoError(t, err)
+	token.ChargeGuardCacheThreshold = 60
+	require.NoError(t, token.Update())
+	stored, err := GetTokenById(token.Id)
+	require.NoError(t, err)
+	assert.Empty(t, stored.ChargeGuardState)
+	assert.Empty(t, stored.ChargeGuardCacheState)
+	assert.Greater(t, stored.ChargeGuardEpoch, oldEpoch)
+	tripped, err := RecordTokenCharge(token.Id, oldEpoch, "late-before-change", 101, &low)
+	require.NoError(t, err)
+	assert.False(t, tripped)
+	stored, err = GetTokenById(token.Id)
+	require.NoError(t, err)
+	assert.Empty(t, stored.ChargeGuardState)
+	assert.Empty(t, stored.ChargeGuardCacheState)
+}
+
+func TestTokenChargeGuardCacheThresholdBoundaries(t *testing.T) {
+	token := newChargeGuardTestToken(t)
+	token.ChargeGuardCostDisabled = true
+	token.ChargeGuardCacheEnabled = true
+	token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = 2, 0, 0
+	require.NoError(t, token.Update())
+	snapshot, err := GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	zero := 0.0
+	tripped, err := RecordTokenCharge(token.Id, snapshot.Epoch, "zero-boundary", 0, &zero)
+	require.NoError(t, err)
+	assert.False(t, tripped, "a rate equal to the threshold does not count as below threshold")
+	invalid := math.NaN()
+	_, err = RecordTokenCharge(token.Id, snapshot.Epoch, "nan", 0, &invalid)
+	assert.Error(t, err)
+	invalid = math.Inf(1)
+	_, err = RecordTokenCharge(token.Id, snapshot.Epoch, "inf", 0, &invalid)
+	assert.Error(t, err)
+	invalid = math.Inf(-1)
+	_, err = RecordTokenCharge(token.Id, snapshot.Epoch, "negative-inf", 0, &invalid)
+	assert.Error(t, err)
+
+	token.ChargeGuardCacheThreshold = 100
+	require.NoError(t, token.ValidateChargeGuard(), "zero and one hundred are valid configured boundaries")
+	require.NoError(t, token.Update())
+	snapshot, err = GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	fullHit := 100.0
+	tripped, err = RecordTokenCharge(token.Id, snapshot.Epoch, "full-hit", 0, &fullHit)
+	require.NoError(t, err)
+	assert.False(t, tripped, "a rate equal to the threshold does not count as below threshold")
+	hit := 99.999
+	tripped, err = RecordTokenCharge(token.Id, snapshot.Epoch, "high-boundary", 0, &hit)
+	require.NoError(t, err)
+	assert.True(t, tripped)
+	token.ChargeGuardCacheThreshold = math.NaN()
+	assert.Error(t, token.ValidateChargeGuard())
+	token.ChargeGuardCacheThreshold = math.Inf(1)
+	assert.Error(t, token.ValidateChargeGuard())
+	token.ChargeGuardCacheThreshold = -0.01
+	assert.Error(t, token.ValidateChargeGuard())
+	token.ChargeGuardCacheThreshold = 100.01
+	assert.Error(t, token.ValidateChargeGuard())
+}
+
 func newChargeGuardTestToken(t *testing.T) Token {
 	t.Helper()
 	truncateTables(t)
@@ -23,7 +170,6 @@ func newChargeGuardTestToken(t *testing.T) Token {
 	require.NoError(t, token.Insert())
 	return token
 }
-
 func TestTokenChargeGuardStrictThresholdAndCount(t *testing.T) {
 	token := newChargeGuardTestToken(t)
 	snapshot, err := GetTokenChargeGuard(token.Id)
@@ -32,6 +178,11 @@ func TestTokenChargeGuardStrictThresholdAndCount(t *testing.T) {
 	assert.Equal(t, 10, snapshot.Window)
 	assert.Equal(t, 4, snapshot.Max)
 	assert.Equal(t, 750000, snapshot.Threshold)
+	assert.False(t, snapshot.CostDisabled)
+	assert.False(t, snapshot.CacheEnabled)
+	assert.Equal(t, DefaultChargeGuardCacheWindow, snapshot.CacheWindow)
+	assert.Equal(t, DefaultChargeGuardCacheMax, snapshot.CacheMax)
+	assert.Equal(t, float64(DefaultChargeGuardCacheThreshold), snapshot.CacheThreshold)
 	for i, quota := range []int{750000, 750001, 750001, 750001, 750001} {
 		tripped, err := RecordTokenCharge(token.Id, snapshot.Epoch, fmt.Sprint(i), quota)
 		require.NoError(t, err)
@@ -88,10 +239,16 @@ func TestTokenChargeGuardDisabledAndResetIgnoreOldCompletion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Greater(t, current.Epoch, old.Epoch)
 	assert.False(t, current.Tripped)
+	assert.Empty(t, func() string {
+		stored, loadErr := GetTokenById(token.Id)
+		require.NoError(t, loadErr)
+		return stored.ChargeGuardCacheState
+	}(), "re-enabling resets the independent cache window")
 	tripped, err = RecordTokenCharge(token.Id, old.Epoch, "late-old", 1000)
 	require.NoError(t, err)
 	assert.False(t, tripped)
 	token.ChargeGuardDisabled = true
+	token.ChargeGuardCacheEnabled = true
 	require.NoError(t, token.Update())
 	current, err = GetTokenChargeGuard(token.Id)
 	require.NoError(t, err)
@@ -166,6 +323,10 @@ func TestTokenChargeGuardStatusOnlyResetPreservesNewerBalancesAndPolicy(t *testi
 	assert.Equal(t, 600, current.RemainQuota)
 	assert.Equal(t, 400, current.UsedQuota)
 	assert.Equal(t, 900000, current.ChargeGuardThreshold)
+	assert.False(t, current.ChargeGuardCacheEnabled)
+	guard, err := GetTokenChargeGuard(token.Id)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultChargeGuardCacheWindow, guard.CacheWindow)
 	assert.False(t, current.ChargeGuardTripped)
 	assert.Equal(t, common.TokenStatusEnabled, current.Status)
 }
@@ -196,6 +357,40 @@ type tokenBeforeChargeGuard struct {
 }
 
 func (tokenBeforeChargeGuard) TableName() string { return "tokens" }
+
+// The released monetary monitor schema, immediately before cache monitoring.
+type tokenBeforeCacheGuard struct {
+	Id                       int    `gorm:"primaryKey"`
+	UserId                   int    `gorm:"index"`
+	Key                      string `gorm:"type:varchar(128);uniqueIndex"`
+	Status                   int    `gorm:"default:1"`
+	Name                     string `gorm:"index"`
+	CreatedTime              int64  `gorm:"bigint"`
+	AccessedTime             int64  `gorm:"bigint"`
+	ExpiredTime              int64  `gorm:"bigint;default:-1"`
+	RemainQuota              int    `gorm:"default:0"`
+	UnlimitedQuota           bool
+	ModelLimitsEnabled       bool
+	ModelLimits              string  `gorm:"type:text"`
+	AllowIps                 *string `gorm:"default:''"`
+	UsedQuota                int     `gorm:"default:0"`
+	Group                    string  `gorm:"default:''"`
+	CrossGroupRetry          bool
+	AutoGroups               string         `gorm:"type:text"`
+	AutoGroupTimeoutSeconds  int            `gorm:"default:0"`
+	AutoGroupAffinitySeconds int            `gorm:"default:0"`
+	DeletedAt                gorm.DeletedAt `gorm:"index"`
+	AllowUserQuotaQuery      bool
+	ChargeGuardDisabled      bool   `gorm:"default:false"`
+	ChargeGuardWindow        int    `gorm:"default:0"`
+	ChargeGuardMax           int    `gorm:"default:0"`
+	ChargeGuardThreshold     int    `gorm:"default:0"`
+	ChargeGuardTripped       bool   `gorm:"default:false"`
+	ChargeGuardEpoch         int64  `gorm:"default:0"`
+	ChargeGuardState         string `gorm:"type:text"`
+}
+
+func (tokenBeforeCacheGuard) TableName() string { return "tokens" }
 
 type midjourneyBeforeChargeGuard struct {
 	Id          int    `json:"id"`
@@ -277,8 +472,12 @@ func TestTokenChargeGuardDatabaseMatrix(t *testing.T) {
 			}
 			require.NoError(t, db.Raw(query).Scan(&version).Error)
 			t.Logf("database version: %s", version)
-			require.NoError(t, db.AutoMigrate(&tokenBeforeChargeGuard{}))
-			old := tokenBeforeChargeGuard{UserId: 7, Key: "guard-migration", Name: "preserved", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 900, UsedQuota: 100, Group: "auto", AutoGroups: `["default"]`, AutoGroupTimeoutSeconds: 60, AutoGroupAffinitySeconds: 300}
+			require.NoError(t, db.AutoMigrate(&tokenBeforeCacheGuard{}))
+			old := tokenBeforeCacheGuard{
+				UserId: 7, Key: "guard-migration", Name: "preserved", Status: common.TokenStatusEnabled, ExpiredTime: -1, RemainQuota: 900, UsedQuota: 100, Group: "auto", AutoGroups: `["default"]`, AutoGroupTimeoutSeconds: 60, AutoGroupAffinitySeconds: 300,
+				ChargeGuardWindow: 10, ChargeGuardMax: 4, ChargeGuardThreshold: 750000,
+				ChargeGuardEpoch: 7, ChargeGuardState: `[{"id":"existing-charge","quota":12}]`,
+			}
 			require.NoError(t, db.Create(&old).Error)
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(&Token{}))
@@ -289,14 +488,25 @@ func TestTokenChargeGuardDatabaseMatrix(t *testing.T) {
 			assert.Equal(t, 100, stored.UsedQuota)
 			assert.Equal(t, old.AutoGroups, stored.AutoGroups)
 			assert.Equal(t, 60, stored.AutoGroupTimeoutSeconds)
+			assert.Equal(t, old.ChargeGuardState, stored.ChargeGuardState)
+			assert.Equal(t, int64(7), stored.ChargeGuardEpoch)
+			assert.True(t, db.Migrator().HasIndex(&Token{}, "UserId"))
+			assert.True(t, db.Migrator().HasIndex(&Token{}, "Name"))
 			guard, err := GetTokenChargeGuard(old.Id)
 			require.NoError(t, err)
 			assert.False(t, guard.Disabled)
 			assert.Equal(t, 10, guard.Window)
 			assert.Equal(t, 4, guard.Max)
 			assert.Equal(t, 750000, guard.Threshold)
+			assert.False(t, guard.CostDisabled)
+			assert.False(t, guard.CacheEnabled)
+			assert.Equal(t, DefaultChargeGuardCacheWindow, guard.CacheWindow)
+			assert.Equal(t, DefaultChargeGuardCacheMax, guard.CacheMax)
+			assert.Equal(t, float64(DefaultChargeGuardCacheThreshold), guard.CacheThreshold)
 			require.Error(t, db.Session(&gorm.Session{Logger: db.Logger.LogMode(logger.Silent)}).Create(&Token{Key: old.Key}).Error)
 			stored.ChargeGuardWindow, stored.ChargeGuardMax, stored.ChargeGuardThreshold = 10, 4, 100
+			stored.ChargeGuardCacheEnabled = true
+			stored.ChargeGuardCacheWindow, stored.ChargeGuardCacheMax, stored.ChargeGuardCacheThreshold = 10, 4, 50
 			require.NoError(t, stored.Update())
 			guard, err = GetTokenChargeGuard(old.Id)
 			require.NoError(t, err)
@@ -304,7 +514,8 @@ func TestTokenChargeGuardDatabaseMatrix(t *testing.T) {
 			errs := make(chan error, 5)
 			for i := range 5 {
 				workers.Go(func() {
-					_, err := RecordTokenCharge(old.Id, guard.Epoch, fmt.Sprintf("request-%d", i), 101)
+					low := 0.0
+					_, err := RecordTokenCharge(old.Id, guard.Epoch, fmt.Sprintf("request-%d", i), 101, &low)
 					errs <- err
 				})
 			}
@@ -343,6 +554,23 @@ func TestTokenChargeGuardDatabaseMatrix(t *testing.T) {
 			var events []map[string]any
 			require.NoError(t, common.UnmarshalJsonStr(largest.ChargeGuardState, &events))
 			assert.Len(t, events, 1000)
+			fresh.ChargeGuardCostDisabled = true
+			fresh.ChargeGuardCacheEnabled = true
+			fresh.ChargeGuardCacheWindow, fresh.ChargeGuardCacheMax, fresh.ChargeGuardCacheThreshold = 1000, 999, 0
+			require.NoError(t, fresh.Update())
+			cacheEpoch := fresh.ChargeGuardEpoch
+			for i := range 1000 {
+				hit := 0.0
+				tripped, err := RecordTokenCharge(fresh.Id, cacheEpoch, fmt.Sprintf("largest-cache-window-%d", i), 0, &hit)
+				require.NoError(t, err)
+				require.False(t, tripped, "a cache rate equal to a zero threshold is not below threshold")
+			}
+			largest, err = GetTokenById(fresh.Id)
+			require.NoError(t, err)
+			assert.Less(t, len(largest.ChargeGuardCacheState), 65536, "maximum cache history fits MySQL TEXT")
+			var cacheEvents []tokenCacheGuardEvent
+			require.NoError(t, common.UnmarshalJsonStr(largest.ChargeGuardCacheState, &cacheEvents))
+			assert.Len(t, cacheEvents, 1000)
 			// Exercise the pre-feature Midjourney schema and preserve its
 			// completed billing, credentials references and provider metadata.
 			require.NoError(t, db.AutoMigrate(&midjourneyBeforeChargeGuard{}))
@@ -388,6 +616,7 @@ func TestTokenChargeGuardDatabaseMatrix(t *testing.T) {
 			afterReplay, err := GetTokenById(fresh.Id)
 			require.NoError(t, err)
 			assert.Equal(t, beforeReplay.ChargeGuardState, afterReplay.ChargeGuardState, "a concurrent recovery must not reinsert an evicted completed task")
+			assert.Equal(t, beforeReplay.ChargeGuardCacheState, afterReplay.ChargeGuardCacheState, "a concurrent recovery must not reinsert cache history")
 
 		})
 	}

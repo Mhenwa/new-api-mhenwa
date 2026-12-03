@@ -39,11 +39,16 @@ type tokenRequest struct {
 	AutoGroupTimeoutSeconds  *int                 `json:"auto_group_timeout_seconds"`
 	AutoGroupAffinitySeconds *int                 `json:"auto_group_affinity_seconds"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
-	AllowUserQuotaQuery  *bool `json:"allow_user_quota_query"`
-	ChargeGuardDisabled  *bool `json:"charge_guard_disabled"`
-	ChargeGuardWindow    *int  `json:"charge_guard_window"`
-	ChargeGuardMax       *int  `json:"charge_guard_max"`
-	ChargeGuardThreshold *int  `json:"charge_guard_threshold"`
+	AllowUserQuotaQuery       *bool    `json:"allow_user_quota_query"`
+	ChargeGuardDisabled       *bool    `json:"charge_guard_disabled"`
+	ChargeGuardWindow         *int     `json:"charge_guard_window"`
+	ChargeGuardMax            *int     `json:"charge_guard_max"`
+	ChargeGuardThreshold      *int     `json:"charge_guard_threshold"`
+	ChargeGuardCostDisabled   *bool    `json:"charge_guard_cost_disabled"`
+	ChargeGuardCacheEnabled   *bool    `json:"charge_guard_cache_enabled"`
+	ChargeGuardCacheWindow    *int     `json:"charge_guard_cache_window"`
+	ChargeGuardCacheMax       *int     `json:"charge_guard_cache_max"`
+	ChargeGuardCacheThreshold *float64 `json:"charge_guard_cache_threshold"`
 }
 
 type tokenResponse struct {
@@ -188,6 +193,21 @@ func applyTokenChargeGuardRequest(c *gin.Context, token *model.Token, request to
 	}
 	if request.ChargeGuardThreshold != nil {
 		token.ChargeGuardThreshold = *request.ChargeGuardThreshold
+	}
+	if request.ChargeGuardCostDisabled != nil {
+		token.ChargeGuardCostDisabled = *request.ChargeGuardCostDisabled
+	}
+	if request.ChargeGuardCacheEnabled != nil {
+		token.ChargeGuardCacheEnabled = *request.ChargeGuardCacheEnabled
+	}
+	if request.ChargeGuardCacheWindow != nil {
+		token.ChargeGuardCacheWindow = *request.ChargeGuardCacheWindow
+	}
+	if request.ChargeGuardCacheMax != nil {
+		token.ChargeGuardCacheMax = *request.ChargeGuardCacheMax
+	}
+	if request.ChargeGuardCacheThreshold != nil {
+		token.ChargeGuardCacheThreshold = *request.ChargeGuardCacheThreshold
 	}
 	if err := token.ValidateChargeGuard(); err != nil {
 		common.ApiError(c, err)
@@ -405,6 +425,10 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	token := request.Token
+	// New user API keys default to cache monitoring only. Pointer fields still
+	// let older and explicit clients override either branch, including false.
+	token.ChargeGuardCostDisabled = true
+	token.ChargeGuardCacheEnabled = true
 	if !applyTokenChargeGuardRequest(c, &token, request) {
 		return
 	}
@@ -461,26 +485,31 @@ func AddToken(c *gin.Context) {
 		return
 	}
 	cleanToken := model.Token{
-		UserId:                   c.GetInt("id"),
-		Name:                     token.Name,
-		Key:                      key,
-		CreatedTime:              common.GetTimestamp(),
-		AccessedTime:             common.GetTimestamp(),
-		ExpiredTime:              token.ExpiredTime,
-		RemainQuota:              token.RemainQuota,
-		UnlimitedQuota:           token.UnlimitedQuota,
-		ModelLimitsEnabled:       token.ModelLimitsEnabled,
-		ModelLimits:              token.ModelLimits,
-		AllowIps:                 token.AllowIps,
-		Group:                    token.Group,
-		CrossGroupRetry:          token.CrossGroupRetry,
-		AutoGroups:               token.AutoGroups,
-		AutoGroupTimeoutSeconds:  token.AutoGroupTimeoutSeconds,
-		AutoGroupAffinitySeconds: token.AutoGroupAffinitySeconds,
-		ChargeGuardDisabled:      token.ChargeGuardDisabled,
-		ChargeGuardWindow:        token.ChargeGuardWindow,
-		ChargeGuardMax:           token.ChargeGuardMax,
-		ChargeGuardThreshold:     token.ChargeGuardThreshold,
+		UserId:                    c.GetInt("id"),
+		Name:                      token.Name,
+		Key:                       key,
+		CreatedTime:               common.GetTimestamp(),
+		AccessedTime:              common.GetTimestamp(),
+		ExpiredTime:               token.ExpiredTime,
+		RemainQuota:               token.RemainQuota,
+		UnlimitedQuota:            token.UnlimitedQuota,
+		ModelLimitsEnabled:        token.ModelLimitsEnabled,
+		ModelLimits:               token.ModelLimits,
+		AllowIps:                  token.AllowIps,
+		Group:                     token.Group,
+		CrossGroupRetry:           token.CrossGroupRetry,
+		AutoGroups:                token.AutoGroups,
+		AutoGroupTimeoutSeconds:   token.AutoGroupTimeoutSeconds,
+		AutoGroupAffinitySeconds:  token.AutoGroupAffinitySeconds,
+		ChargeGuardDisabled:       token.ChargeGuardDisabled,
+		ChargeGuardWindow:         token.ChargeGuardWindow,
+		ChargeGuardMax:            token.ChargeGuardMax,
+		ChargeGuardThreshold:      token.ChargeGuardThreshold,
+		ChargeGuardCostDisabled:   token.ChargeGuardCostDisabled,
+		ChargeGuardCacheEnabled:   token.ChargeGuardCacheEnabled,
+		ChargeGuardCacheWindow:    token.ChargeGuardCacheWindow,
+		ChargeGuardCacheMax:       token.ChargeGuardCacheMax,
+		ChargeGuardCacheThreshold: token.ChargeGuardCacheThreshold,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
 	err = cleanToken.Insert()
@@ -626,6 +655,11 @@ func UpdateToken(c *gin.Context) {
 			{"charge_guard_window", previous.ChargeGuardWindow != cleanToken.ChargeGuardWindow},
 			{"charge_guard_max", previous.ChargeGuardMax != cleanToken.ChargeGuardMax},
 			{"charge_guard_threshold", previous.ChargeGuardThreshold != cleanToken.ChargeGuardThreshold},
+			{"charge_guard_cost_disabled", previous.ChargeGuardCostDisabled != cleanToken.ChargeGuardCostDisabled},
+			{"charge_guard_cache_enabled", previous.ChargeGuardCacheEnabled != cleanToken.ChargeGuardCacheEnabled},
+			{"charge_guard_cache_window", previous.ChargeGuardCacheWindow != cleanToken.ChargeGuardCacheWindow},
+			{"charge_guard_cache_max", previous.ChargeGuardCacheMax != cleanToken.ChargeGuardCacheMax},
+			{"charge_guard_cache_threshold", previous.ChargeGuardCacheThreshold != cleanToken.ChargeGuardCacheThreshold},
 			{"model_limits_enabled", previous.ModelLimitsEnabled != cleanToken.ModelLimitsEnabled},
 			{"model_limits", previous.ModelLimits != cleanToken.ModelLimits},
 			{"allow_ips", (previous.AllowIps == nil) != (cleanToken.AllowIps == nil) ||

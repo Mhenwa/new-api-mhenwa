@@ -85,7 +85,8 @@ func RecordTokenChargeGuard(c *gin.Context, info *relaycommon.RelayInfo, actualQ
 		return nil
 	}
 	requestID := tokenChargeGuardRequestID(c, info)
-	tripped, err := model.RecordTokenCharge(info.TokenId, epoch, requestID, actualQuota)
+	cacheHitRate := tokenChargeGuardCacheHitRate(c)
+	tripped, err := model.RecordTokenCharge(info.TokenId, epoch, requestID, actualQuota, cacheHitRate)
 	if err != nil {
 		logger.LogError(c, common.LogText("failed to persist charge monitoring for token %d", info.TokenId))
 		apiError := newTokenChargeGuardUnavailableError()

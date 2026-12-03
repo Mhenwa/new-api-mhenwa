@@ -269,6 +269,20 @@ it('retains the user avatar and model badge in the mobile summary', () => {
   expect(modelButton.querySelector('[data-slot="status-badge"]')).not.toBeNull()
 })
 
+it('shows the cache hit rate ring when the request reports cache usage', () => {
+  renderLogs({
+    logs: [
+      {
+        ...log,
+        other: JSON.stringify({ cache_hit_rate: 96.9 }),
+      },
+    ],
+  })
+
+  expect(screen.getByText('Cache Hit Rate')).toBeVisible()
+  expect(screen.getByText('96.9%')).toBeVisible()
+})
+
 it('omits unused token and throughput placeholders for async jobs', () => {
   renderLogs({
     logs: [

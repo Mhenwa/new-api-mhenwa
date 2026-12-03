@@ -272,6 +272,53 @@ afterEach(() => {
 })
 
 describe('API keys mutate drawer abnormal charge monitoring', () => {
+  test('keeps the cache rule independent and saves its zero percentage threshold', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    changeInput(getControlByLabel('Name'), 'cache-only')
+    const costRule = screen.getByRole('switch', { name: 'Usage charge rule' })
+    const cacheRule = screen.getByRole('switch', {
+      name: 'Cache hit rate rule',
+    })
+    const costWindow = screen.getByRole('spinbutton', {
+      name: 'Recent requests (n)',
+    })
+    const cacheWindow = screen.getByRole('spinbutton', {
+      name: 'Cache requests (n)',
+    })
+    const cacheThreshold = screen.getByRole('spinbutton', {
+      name: 'Cache hit rate threshold (%)',
+    })
+    expect(costRule).not.toBeChecked()
+    expect(cacheRule).toBeChecked()
+    expect(costWindow).toBeDisabled()
+    expect(cacheWindow).toBeEnabled()
+    fireEvent.click(costRule)
+    expect(costWindow).toBeEnabled()
+    expect(cacheWindow).toBeEnabled()
+    fireEvent.click(costRule)
+    expect(costWindow).toBeDisabled()
+    expect(cacheWindow).toBeEnabled()
+    expect(
+      screen.getByText(
+        'When both rules are enabled, both must trigger to disable the key. If only one rule is enabled, only that rule is used. If both are off, neither rule disables the key.',
+        { exact: false }
+      )
+    ).toBeVisible()
+    fireEvent.change(cacheThreshold, { target: { value: '0' } })
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toMatchObject({
+      charge_guard_disabled: false,
+      charge_guard_cost_disabled: true,
+      charge_guard_cache_enabled: true,
+      charge_guard_cache_window: 10,
+      charge_guard_cache_max: 4,
+      charge_guard_cache_threshold: 0,
+    })
+  })
+
   test('places monitoring below unlimited quota and keeps its default values when toggled off and on', async () => {
     installApiFixtures([])
     await renderCreateDrawer()
@@ -293,6 +340,27 @@ describe('API keys mutate drawer abnormal charge monitoring', () => {
     const threshold = screen.getByRole('spinbutton', {
       name: 'Single-request charge threshold (USD)',
     })
+    const costRule = screen.getByRole('switch', { name: 'Usage charge rule' })
+    const cacheRule = screen.getByRole('switch', {
+      name: 'Cache hit rate rule',
+    })
+    const cacheWindow = screen.getByRole('spinbutton', {
+      name: 'Cache requests (n)',
+    })
+    const cacheMaximum = screen.getByRole('spinbutton', {
+      name: 'Allowed low-cache requests (k)',
+    })
+    const cacheThreshold = screen.getByRole('spinbutton', {
+      name: 'Cache hit rate threshold (%)',
+    })
+    expect(costRule).not.toBeChecked()
+    expect(cacheRule).toBeChecked()
+    expect(window).toBeDisabled()
+    expect(threshold).toBeDisabled()
+    expect(cacheWindow).toBeEnabled()
+    expect(cacheWindow).toHaveValue(10)
+    expect(cacheMaximum).toHaveValue(4)
+    expect(cacheThreshold).toHaveValue(50)
     expect(window).toHaveValue(10)
     expect(maximum).toHaveValue(4)
     expect(threshold).toHaveValue(1.5)
@@ -307,8 +375,10 @@ describe('API keys mutate drawer abnormal charge monitoring', () => {
     expect(window).toBeDisabled()
     expect(maximum).toBeDisabled()
     expect(threshold).toBeDisabled()
+    expect(cacheWindow).toBeDisabled()
     fireEvent.click(monitor)
-    expect(threshold).toBeEnabled()
+    expect(threshold).toBeDisabled()
+    expect(cacheWindow).toBeEnabled()
     expect(threshold).toHaveValue(1.5)
   })
 

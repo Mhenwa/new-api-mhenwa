@@ -281,6 +281,26 @@ export interface BillingHistoryResponse {
   total: number
 }
 
+/** A completed referral cashback entry written by the approved settlement flow. */
+export interface AffiliateRebateLog {
+  id: number
+  created_at: number
+  redeemer_id: number
+  redeemer_username: string
+  source_quota: number
+  rebate_quota: number
+  balance_before_quota: number
+  balance_after_quota: number
+}
+
+/** Paginated cashback history returned by the self-service wallet API. */
+export interface AffiliateRebateLogsPage {
+  items: AffiliateRebateLog[]
+  total: number
+  page: number
+  page_size: number
+}
+
 /**
  * Complete order request (admin only)
  */

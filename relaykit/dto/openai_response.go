@@ -261,6 +261,7 @@ type OpenAIVideoResponse struct {
 
 type InputTokenDetails struct {
 	CachedTokens         int                 `json:"cached_tokens"`
+	CachedTokensPresent  bool                `json:"-"`
 	CachedTokensDetails  *CachedTokenDetails `json:"cached_tokens_details,omitempty"`
 	CachedCreationTokens int                 `json:"cached_creation_tokens,omitempty"`
 	// CacheWriteTokens is OpenAI's native cache-write count, reported as
@@ -277,6 +278,27 @@ type InputTokenDetails struct {
 	// takes the larger of this value, CacheWriteTokens, and CachedCreationTokens,
 	// and does not add them.
 	CacheCreationInputTokens int `json:"cache_creation_input_tokens,omitempty"`
+}
+
+func (d *InputTokenDetails) UnmarshalJSON(data []byte) error {
+	type alias InputTokenDetails
+	decoded := alias(*d)
+	decoded.CachedTokens = 0
+	decoded.CachedTokensPresent = false
+	var raw struct {
+		*alias
+		CachedTokens *int `json:"cached_tokens"`
+	}
+	raw.alias = &decoded
+	if err := kitutil.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	decoded.CachedTokensPresent = raw.CachedTokens != nil
+	if raw.CachedTokens != nil {
+		decoded.CachedTokens = *raw.CachedTokens
+	}
+	*d = InputTokenDetails(decoded)
+	return nil
 }
 
 // CacheWriteTokenDetails is OpenAI's split of cache writes by lifetime. The

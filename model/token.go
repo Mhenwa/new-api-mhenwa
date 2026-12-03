@@ -80,6 +80,7 @@ func GetOrCreatePlaygroundToken(userID int, expectedUserGroup string) (*Token, b
 			UserId: userID, Name: PlaygroundTokenName, Group: PlaygroundTokenGroup,
 			Key: key, Status: common.TokenStatusEnabled, CreatedTime: now, AccessedTime: now,
 			ExpiredTime: -1, UnlimitedQuota: true, AllowUserQuotaQuery: true,
+			ChargeGuardCostDisabled: true, ChargeGuardCacheEnabled: true,
 		}
 		// Never let an insert error interpolate the usable credential into SQL logs.
 		if err := tx.Session(&gorm.Session{Logger: tx.Logger.LogMode(logger.Silent)}).Create(&token).Error; err != nil {
@@ -95,35 +96,41 @@ func GetOrCreatePlaygroundToken(userID int, expectedUserGroup string) (*Token, b
 }
 
 type Token struct {
-	Id                       int            `json:"id"`
-	UserId                   int            `json:"user_id" gorm:"index"`
-	Key                      string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
-	Status                   int            `json:"status" gorm:"default:1"`
-	Name                     string         `json:"name" gorm:"index" `
-	CreatedTime              int64          `json:"created_time" gorm:"bigint"`
-	AccessedTime             int64          `json:"accessed_time" gorm:"bigint"`
-	ExpiredTime              int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
-	RemainQuota              int            `json:"remain_quota" gorm:"default:0"`
-	UnlimitedQuota           bool           `json:"unlimited_quota"`
-	ModelLimitsEnabled       bool           `json:"model_limits_enabled"`
-	ModelLimits              string         `json:"model_limits" gorm:"type:text"`
-	AllowIps                 *string        `json:"allow_ips" gorm:"default:''"`
-	UsedQuota                int            `json:"used_quota" gorm:"default:0"` // used quota
-	Group                    string         `json:"group" gorm:"default:''"`
-	CrossGroupRetry          bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
-	AutoGroups               string         `json:"-" gorm:"type:text"`
-	AutoGroupTimeoutSeconds  int            `json:"auto_group_timeout_seconds" gorm:"default:0"`
-	AutoGroupAffinitySeconds int            `json:"auto_group_affinity_seconds" gorm:"default:0"`
-	ChargeGuardDisabled      bool           `json:"charge_guard_disabled" gorm:"default:false"`
-	ChargeGuardWindow        int            `json:"charge_guard_window" gorm:"default:0"`
-	ChargeGuardMax           int            `json:"charge_guard_max" gorm:"default:0"`
-	ChargeGuardThreshold     int            `json:"charge_guard_threshold" gorm:"default:0"`
-	ChargeGuardTripped       bool           `json:"charge_guard_tripped" gorm:"default:false"`
-	ChargeGuardEpoch         int64          `json:"-" gorm:"default:0"`
-	ChargeGuardState         string         `json:"-" gorm:"type:text"`
-	ChargeGuardReset         bool           `json:"-" gorm:"-"`
-	ChargeGuardStatusOnly    bool           `json:"-" gorm:"-"`
-	DeletedAt                gorm.DeletedAt `gorm:"index"`
+	Id                        int            `json:"id"`
+	UserId                    int            `json:"user_id" gorm:"index"`
+	Key                       string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
+	Status                    int            `json:"status" gorm:"default:1"`
+	Name                      string         `json:"name" gorm:"index" `
+	CreatedTime               int64          `json:"created_time" gorm:"bigint"`
+	AccessedTime              int64          `json:"accessed_time" gorm:"bigint"`
+	ExpiredTime               int64          `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
+	RemainQuota               int            `json:"remain_quota" gorm:"default:0"`
+	UnlimitedQuota            bool           `json:"unlimited_quota"`
+	ModelLimitsEnabled        bool           `json:"model_limits_enabled"`
+	ModelLimits               string         `json:"model_limits" gorm:"type:text"`
+	AllowIps                  *string        `json:"allow_ips" gorm:"default:''"`
+	UsedQuota                 int            `json:"used_quota" gorm:"default:0"` // used quota
+	Group                     string         `json:"group" gorm:"default:''"`
+	CrossGroupRetry           bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
+	AutoGroups                string         `json:"-" gorm:"type:text"`
+	AutoGroupTimeoutSeconds   int            `json:"auto_group_timeout_seconds" gorm:"default:0"`
+	AutoGroupAffinitySeconds  int            `json:"auto_group_affinity_seconds" gorm:"default:0"`
+	ChargeGuardDisabled       bool           `json:"charge_guard_disabled" gorm:"default:false"`
+	ChargeGuardWindow         int            `json:"charge_guard_window" gorm:"default:0"`
+	ChargeGuardMax            int            `json:"charge_guard_max" gorm:"default:0"`
+	ChargeGuardThreshold      int            `json:"charge_guard_threshold" gorm:"default:0"`
+	ChargeGuardCostDisabled   bool           `json:"charge_guard_cost_disabled" gorm:"default:false"`
+	ChargeGuardCacheEnabled   bool           `json:"charge_guard_cache_enabled" gorm:"default:false"`
+	ChargeGuardCacheWindow    int            `json:"charge_guard_cache_window" gorm:"default:0"`
+	ChargeGuardCacheMax       int            `json:"charge_guard_cache_max" gorm:"default:0"`
+	ChargeGuardCacheThreshold float64        `json:"charge_guard_cache_threshold" gorm:"default:0"`
+	ChargeGuardTripped        bool           `json:"charge_guard_tripped" gorm:"default:false"`
+	ChargeGuardEpoch          int64          `json:"-" gorm:"default:0"`
+	ChargeGuardState          string         `json:"-" gorm:"type:text"`
+	ChargeGuardCacheState     string         `json:"-" gorm:"type:text"`
+	ChargeGuardReset          bool           `json:"-" gorm:"-"`
+	ChargeGuardStatusOnly     bool           `json:"-" gorm:"-"`
+	DeletedAt                 gorm.DeletedAt `gorm:"index"`
 	// 允许用此令牌查询所属用户的额度；新建令牌默认开启，已有令牌升级后保持关闭
 	AllowUserQuotaQuery bool   `json:"allow_user_quota_query"`
 	CacheExpiresAt      int64  `json:"-" gorm:"-"`
@@ -349,6 +356,8 @@ func ValidateUserToken(key string) (token *Token, err error) {
 		token.Status = guard.Status
 		token.ChargeGuardEpoch, token.ChargeGuardDisabled, token.ChargeGuardTripped = guard.Epoch, guard.Disabled, guard.Tripped
 		token.ChargeGuardWindow, token.ChargeGuardMax, token.ChargeGuardThreshold = guard.Window, guard.Max, guard.Threshold
+		token.ChargeGuardCostDisabled, token.ChargeGuardCacheEnabled = guard.CostDisabled, guard.CacheEnabled
+		token.ChargeGuardCacheWindow, token.ChargeGuardCacheMax, token.ChargeGuardCacheThreshold = guard.CacheWindow, guard.CacheMax, guard.CacheThreshold
 		if guard.Tripped {
 			return token, ErrTokenChargeGuard
 		}

@@ -43,11 +43,22 @@ export function getApiKeyFormSchema(
       expired_time: z.date().nullable(),
       unlimited_quota: z.boolean(),
       charge_guard_disabled: z.boolean(),
+      charge_guard_cost_disabled: z.boolean(),
       charge_guard_window: z.number({
         error: t('Please enter a valid number'),
       }),
       charge_guard_max: z.number({ error: t('Please enter a valid number') }),
       charge_guard_threshold_dollars: z.number({
+        error: t('Please enter a valid number'),
+      }),
+      charge_guard_cache_enabled: z.boolean(),
+      charge_guard_cache_window: z.number({
+        error: t('Please enter a valid number'),
+      }),
+      charge_guard_cache_max: z.number({
+        error: t('Please enter a valid number'),
+      }),
+      charge_guard_cache_threshold: z.number({
         error: t('Please enter a valid number'),
       }),
       model_limits: z.array(z.string()),
@@ -103,6 +114,43 @@ export function getApiKeyFormSchema(
           message: t(
             'Charge threshold must convert to between 1 and 2147483647 quota units'
           ),
+        })
+      }
+      if (
+        !Number.isInteger(data.charge_guard_cache_window) ||
+        data.charge_guard_cache_window < 1 ||
+        data.charge_guard_cache_window > 1000
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charge_guard_cache_window'],
+          message: t(
+            'Cache request window must be a whole number between 1 and 1000'
+          ),
+        })
+      }
+      if (
+        !Number.isInteger(data.charge_guard_cache_max) ||
+        data.charge_guard_cache_max < 0 ||
+        data.charge_guard_cache_max >= data.charge_guard_cache_window
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charge_guard_cache_max'],
+          message: t(
+            'Allowed low-cache requests must be a whole number from 0 to n minus 1'
+          ),
+        })
+      }
+      if (
+        !Number.isFinite(data.charge_guard_cache_threshold) ||
+        data.charge_guard_cache_threshold < 0 ||
+        data.charge_guard_cache_threshold > 100
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['charge_guard_cache_threshold'],
+          message: t('Cache hit rate threshold must be between 0 and 100'),
         })
       }
       if (data.group === 'auto') {
@@ -207,9 +255,14 @@ export const API_KEY_FORM_DEFAULT_VALUES: ApiKeyFormValues = {
   expired_time: null,
   unlimited_quota: true,
   charge_guard_disabled: false,
+  charge_guard_cost_disabled: true,
   charge_guard_window: 10,
   charge_guard_max: 4,
   charge_guard_threshold_dollars: 1.5,
+  charge_guard_cache_enabled: true,
+  charge_guard_cache_window: 10,
+  charge_guard_cache_max: 4,
+  charge_guard_cache_threshold: 50,
   model_limits: [],
   allow_ips: '',
   allow_user_quota_query: true,
@@ -255,11 +308,16 @@ export function transformFormDataToPayload(
       : -1,
     unlimited_quota: data.unlimited_quota,
     charge_guard_disabled: data.charge_guard_disabled,
+    charge_guard_cost_disabled: data.charge_guard_cost_disabled,
     charge_guard_window: data.charge_guard_window,
     charge_guard_max: data.charge_guard_max,
     charge_guard_threshold: parseQuotaFromDollars(
       data.charge_guard_threshold_dollars
     ),
+    charge_guard_cache_enabled: data.charge_guard_cache_enabled,
+    charge_guard_cache_window: data.charge_guard_cache_window,
+    charge_guard_cache_max: data.charge_guard_cache_max,
+    charge_guard_cache_threshold: data.charge_guard_cache_threshold,
     model_limits_enabled: data.model_limits.length > 0,
     model_limits: data.model_limits.join(','),
     allow_ips: data.allow_ips || '',
@@ -301,12 +359,19 @@ export function transformApiKeyToFormDefaults(
       apiKey.expired_time > 0 ? new Date(apiKey.expired_time * 1000) : null,
     unlimited_quota: apiKey.unlimited_quota,
     charge_guard_disabled: apiKey.charge_guard_disabled ?? false,
+    // An older server may omit the new fields; keep that legacy key's policy
+    // unchanged instead of silently enabling a new monitor during an edit.
+    charge_guard_cost_disabled: apiKey.charge_guard_cost_disabled ?? false,
     charge_guard_window: apiKey.charge_guard_window ?? 10,
     charge_guard_max: apiKey.charge_guard_max ?? 4,
     charge_guard_threshold_dollars:
       apiKey.charge_guard_threshold === undefined
         ? quotaUnitsToDollars(750000)
         : quotaUnitsToDollars(apiKey.charge_guard_threshold),
+    charge_guard_cache_enabled: apiKey.charge_guard_cache_enabled ?? false,
+    charge_guard_cache_window: apiKey.charge_guard_cache_window ?? 10,
+    charge_guard_cache_max: apiKey.charge_guard_cache_max ?? 4,
+    charge_guard_cache_threshold: apiKey.charge_guard_cache_threshold ?? 50,
     model_limits: apiKey.model_limits
       ? apiKey.model_limits.split(',').filter(Boolean)
       : [],
