@@ -218,9 +218,18 @@ func BeginTokenChargeGuardResponse(c *gin.Context) func() {
 				panic(recovered)
 			}
 		}()
-		if recovered != nil || c.Request.Context().Err() != nil {
+		if recovered != nil {
 			writer.abort()
 			return
+		}
+		if c.Request.Context().Err() != nil {
+			writer.mu.Lock()
+			preserveTerminalFrame := writer.terminal && writer.ResponseWriter.Written()
+			writer.mu.Unlock()
+			if !preserveTerminalFrame {
+				writer.abort()
+				return
+			}
 		}
 		if err := writer.finish(c, TokenChargeGuardError(c)); err != nil {
 			logger.LogWarn(c, common.LogText("failed to deliver charge-monitored response"))
