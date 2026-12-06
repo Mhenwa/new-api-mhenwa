@@ -418,6 +418,20 @@ func TestChannelStatusMonitorDatabaseMatrix(t *testing.T) {
 				assert.NotContains(t, status.Body.String(), orderedToken.Key)
 			})
 
+			t.Run("availability check client survives settings save and database reload", func(t *testing.T) {
+				body := fmt.Sprintf(`{"targets":[{"group":"default","model":"monitor-model","probe_token_id":%d,"probe_client":"availability_check"}]}`, valid.Id)
+				saved := request(http.MethodPut, body)
+				require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
+				assert.Contains(t, saved.Body.String(), `"probe_client":"availability_check"`)
+				common.OptionMapRWMutex.Lock()
+				common.OptionMap = map[string]string{}
+				common.OptionMapRWMutex.Unlock()
+				model.InitOptionMap()
+				reloaded := request(http.MethodGet, "")
+				require.Equal(t, http.StatusOK, reloaded.Code, reloaded.Body.String())
+				assert.JSONEq(t, saved.Body.String(), reloaded.Body.String())
+			})
+
 			response = accessTokenRequest(router, http.MethodPut, "/api/admin/channel-status/targets", writer, "", `{"targets":[]}`)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 			require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))

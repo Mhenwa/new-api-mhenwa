@@ -26,7 +26,10 @@ import (
 
 var errProbeCanceledByReal = errors.New("probe canceled by real request")
 
-const probeUserAgent = "NewAPI-StatusProbe"
+const (
+	probeUserAgent             = "NewAPI-StatusProbe"
+	availabilityCheckUserAgent = "NewAPI-AvailabilityCheck/1.0"
+)
 
 // dsh raises a Responses output budget below 16 tokens before it issues the
 // request, so a smaller probe budget would exercise a request no real client
@@ -42,7 +45,8 @@ const probeMinResponsesOutputTokens = 16
 const probeCodexInstructions = "You are a coding agent running in the Codex CLI, a terminal-based coding assistant. Codex CLI is an open source project led by OpenAI. You are expected to be precise, safe, and hel"
 
 // MarkProbeUpstream identifies scheduled HTTP probes to the provider. Only the
-// literal monitor name is propagated, never an arbitrary inbound user agent.
+// configured monitor identity is propagated, never an arbitrary inbound user
+// agent. The internal loopback marker remains independent of that identity.
 func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, header http.Header) {
 	if request == nil || request.URL == nil || request.Method != http.MethodPost || request.UserAgent() != probeUserAgent || tokenID <= 0 {
 		return
@@ -65,6 +69,9 @@ func MarkProbeUpstream(request *http.Request, tokenID int, group, model string, 
 	}
 	if request.URL.Path == path {
 		header.Set("User-Agent", probeUserAgent)
+		if target.ProbeClient == ProbeClientAvailabilityCheck {
+			header.Set("User-Agent", availabilityCheckUserAgent)
+		}
 	}
 }
 
@@ -327,8 +334,8 @@ func newProbeRequest(ctx context.Context, target Target, port, tokenKey string) 
 		// dsh keeps its instruction as a developer message in both protocols,
 		// leaves the chat prompt a plain string, sends Responses content as
 		// input_text parts, disables storage and names the chat output cap
-		// max_completion_tokens. Only the body is simulated: the upstream user
-		// agent stays the monitor marker, as for every other fixture.
+		// max_completion_tokens. Only the body is simulated: dsh keeps the
+		// existing monitor user agent upstream.
 		body["store"] = false
 		messages = append(messages, map[string]any{"role": "developer", "content": instructions})
 		if target.ProbeProtocol == ProbeProtocolResponses {

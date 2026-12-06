@@ -40,7 +40,7 @@ describe('monitor protocol and output settings', () => {
     })
   })
 
-  it.each(['codex', 'dsh'])(
+  it.each(['codex', 'dsh', 'availability_check'])(
     'preserves a Responses protocol, the %s simulated client and a larger output budget when loading saved settings',
     (probeClient) => {
       const target = {
@@ -49,8 +49,12 @@ describe('monitor protocol and output settings', () => {
         probe_client: probeClient,
         max_output_tokens: 64,
       }
+      const loaded = monitorDataSchema.parse({ ...metadata, targets: [target] })
+      expect(loaded.targets[0]).toEqual(target)
       expect(
-        monitorDataSchema.parse({ ...metadata, targets: [target] }).targets[0]
+        createMonitorFormSchema(loaded, (key) => key).parse({
+          targets: loaded.targets,
+        }).targets[0]
       ).toEqual(target)
     }
   )

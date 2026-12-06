@@ -34,6 +34,7 @@ export function MonitorProbeFields(props: {
     { value: 'claude_code', label: 'Claude Code' },
     { value: 'opencode', label: 'OpenCode' },
     { value: 'dsh', label: 'DeepSeek Harness' },
+    { value: 'availability_check', label: 'NewAPI-AvailabilityCheck/1.0' },
   ]
 
   return (
