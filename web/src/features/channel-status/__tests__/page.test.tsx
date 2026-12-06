@@ -258,53 +258,72 @@ describe('channel status settings page', () => {
     ).toHaveValue('New vendor')
   })
 
-  it('saves the selected simulated client, probe protocol and output budget', async () => {
-    const selected = {
-      ...monitorResponse.data.targets[0],
-      probe_protocol: 'responses',
-      probe_client: 'codex',
-      max_output_tokens: 64,
-    }
-    vi.mocked(api.get).mockResolvedValueOnce({ data: monitorResponse } as never)
-    vi.mocked(api.put).mockResolvedValueOnce({
-      data: {
-        ...monitorResponse,
-        data: { ...monitorResponse.data, targets: [selected] },
-      },
-    } as never)
-    const user = userEvent.setup()
-    renderAdminPage()
+  it.each([
+    ['codex', 'Codex CLI (Codex prompt)'],
+    ['availability_check', 'NewAPI-AvailabilityCheck/1.0'],
+  ])(
+    'saves and reloads the %s client, probe protocol and output budget',
+    async (client, label) => {
+      const selected = {
+        ...monitorResponse.data.targets[0],
+        probe_protocol: 'responses',
+        probe_client: client,
+        max_output_tokens: 64,
+      }
+      vi.mocked(api.get).mockResolvedValueOnce({
+        data: monitorResponse,
+      } as never)
+      vi.mocked(api.put).mockResolvedValueOnce({
+        data: {
+          ...monitorResponse,
+          data: { ...monitorResponse.data, targets: [selected] },
+        },
+      } as never)
+      vi.mocked(api.get).mockResolvedValueOnce({
+        data: {
+          ...monitorResponse,
+          data: { ...monitorResponse.data, targets: [selected] },
+        },
+      } as never)
+      const user = userEvent.setup()
+      renderAdminPage()
 
-    const budget = await screen.findByRole('spinbutton', {
-      name: 'Maximum output tokens 1',
-    })
-    await user.click(screen.getByRole('combobox', { name: 'Probe protocol 1' }))
-    await user.click(await screen.findByRole('option', { name: 'Responses' }))
-    await user.click(
-      screen.getByRole('combobox', { name: 'Simulated request client 1' })
-    )
-    await user.click(
-      await screen.findByRole('option', { name: 'Codex CLI (Codex prompt)' })
-    )
-    await user.clear(budget)
-    await user.type(budget, '64')
-    await user.click(screen.getByRole('button', { name: 'Save settings' }))
-
-    await waitFor(() =>
-      expect(api.put).toHaveBeenCalledWith(
-        '/api/admin/channel-status/targets',
-        { targets: [selected] },
-        { skipBusinessError: true, skipErrorHandler: true }
+      const budget = await screen.findByRole('spinbutton', {
+        name: 'Maximum output tokens 1',
+      })
+      await user.click(
+        screen.getByRole('combobox', { name: 'Probe protocol 1' })
       )
-    )
-    expect(
-      screen.getByRole('combobox', { name: 'Probe protocol 1' })
-    ).toHaveTextContent('Responses')
-    expect(
-      screen.getByRole('combobox', { name: 'Simulated request client 1' })
-    ).toHaveTextContent('Codex CLI (Codex prompt)')
-    expect(budget).toHaveValue(64)
-  })
+      await user.click(await screen.findByRole('option', { name: 'Responses' }))
+      await user.click(
+        screen.getByRole('combobox', { name: 'Simulated request client 1' })
+      )
+      await user.click(await screen.findByRole('option', { name: label }))
+      await user.clear(budget)
+      await user.type(budget, '64')
+      await user.click(screen.getByRole('button', { name: 'Save settings' }))
+
+      await waitFor(() =>
+        expect(api.put).toHaveBeenCalledWith(
+          '/api/admin/channel-status/targets',
+          { targets: [selected] },
+          { skipBusinessError: true, skipErrorHandler: true }
+        )
+      )
+      expect(
+        screen.getByRole('combobox', { name: 'Probe protocol 1' })
+      ).toHaveTextContent('Responses')
+      expect(
+        screen.getByRole('combobox', { name: 'Simulated request client 1' })
+      ).toHaveTextContent(label)
+      expect(budget).toHaveValue(64)
+      await user.click(screen.getByRole('button', { name: 'Refresh settings' }))
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
+      expect(
+        screen.getByRole('combobox', { name: 'Simulated request client 1' })
+      ).toHaveTextContent(label)
+    }
+  )
 
   it('moves an entire group with its models and saves the resulting display order', async () => {
     const first = monitorResponse.data.targets[0]

@@ -117,7 +117,8 @@ func TestValidateTargetsPreservesConfiguredOrderAndPerTargetProbeSettings(t *tes
 		{"group":"z-last-alphabetically","model":"responses-only","probe_token_id":1,"probe_protocol":"responses","max_output_tokens":64,"probe_client":"codex"},
 		{"group":"a-first-alphabetically","model":"chat-model","probe_token_id":2,"probe_protocol":"chat_completions","max_output_tokens":4096,"probe_client":"claude_code"},
 		{"group":"minimum","model":"chat-model","probe_token_id":3,"max_output_tokens":1,"probe_client":"opencode"},
-		{"group":"dsh-group","model":"chat-model","probe_token_id":4,"probe_client":"dsh"}
+		{"group":"dsh-group","model":"chat-model","probe_token_id":4,"probe_client":"dsh"},
+		{"group":"availability-group","model":"responses-model","probe_token_id":5,"probe_protocol":"responses","probe_client":"availability_check"}
 	]`, &targets))
 	require.NoError(t, ValidateTargets(targets))
 	assert.Equal(t, "z-last-alphabetically", targets[0].Group)
@@ -131,6 +132,8 @@ func TestValidateTargetsPreservesConfiguredOrderAndPerTargetProbeSettings(t *tes
 	assert.Equal(t, ProbeClientOpenCode, targets[2].ProbeClient)
 	assert.Equal(t, ProbeClientDsh, targets[3].ProbeClient)
 	assert.Equal(t, defaultMaxOutputTokens, targets[3].MaxOutputTokens)
+	assert.Equal(t, "availability_check", targets[4].ProbeClient)
+	assert.Equal(t, ProbeProtocolResponses, targets[4].ProbeProtocol)
 }
 
 func TestValidateTargetsNormalizesGroupVendors(t *testing.T) {

@@ -8,7 +8,13 @@ export type ChannelStatusMonitorTarget = {
   interval_seconds: number
   timeout_seconds: number
   probe_protocol?: 'chat_completions' | 'responses'
-  probe_client?: 'default' | 'codex' | 'claude_code' | 'opencode' | 'dsh'
+  probe_client?:
+    | 'default'
+    | 'codex'
+    | 'claude_code'
+    | 'opencode'
+    | 'dsh'
+    | 'availability_check'
   max_output_tokens?: number
 }
 

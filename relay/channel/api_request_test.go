@@ -3,12 +3,14 @@ package channel
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	channelstatus "github.com/QuantumNous/new-api/pkg/channel_status"
 	"github.com/QuantumNous/new-api/pkg/relaytrace"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -221,6 +223,54 @@ func TestToWebSocketURL(t *testing.T) {
 		"ws://127.0.0.1:3000/backend-api/codex/responses": "ws://127.0.0.1:3000/backend-api/codex/responses",
 	} {
 		assert.Equal(t, want, toWebSocketURL(input), input)
+	}
+}
+
+func TestDoApiRequestUsesConfiguredProbeUserAgent(t *testing.T) {
+	service.InitHttpClient()
+	common.OptionMapRWMutex.Lock()
+	previousOptions := common.OptionMap
+	common.OptionMap = map[string]string{}
+	common.OptionMapRWMutex.Unlock()
+	t.Cleanup(func() {
+		common.OptionMapRWMutex.Lock()
+		common.OptionMap = previousOptions
+		common.OptionMapRWMutex.Unlock()
+	})
+
+	for _, tc := range []struct {
+		name, client, override, want string
+	}{
+		{"availability check", "availability_check", "", "NewAPI-AvailabilityCheck/1.0"},
+		{"existing default", "default", "", "NewAPI-StatusProbe"},
+		{"existing dsh", "dsh", "", "NewAPI-StatusProbe"},
+		{"channel override wins", "availability_check", "Custom-Channel-Client/1.0", "Custom-Channel-Client/1.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(channelstatus.TargetsEnv, fmt.Sprintf(`[{"group":"probe-group","model":"probe-model","probe_token_id":7,"probe_protocol":"responses","probe_client":%q}]`, tc.client))
+			receivedAgent := make(chan string, 1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				receivedAgent <- r.UserAgent()
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer upstream.Close()
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+			ctx.Request.RemoteAddr = "127.0.0.1:8100"
+			ctx.Request.Header.Set("User-Agent", "NewAPI-StatusProbe")
+			info := &relaycommon.RelayInfo{
+				TokenId: 7, UsingGroup: "probe-group", OriginModelName: "probe-model",
+				ChannelMeta: &relaycommon.ChannelMeta{},
+			}
+			if tc.override != "" {
+				info.HeadersOverride = map[string]any{"User-Agent": tc.override}
+			}
+			response, err := DoApiRequest(&auditWebSocketAdaptor{url: upstream.URL}, ctx, info, bytes.NewBufferString(`{"model":"probe-model","input":"OK"}`))
+			require.NoError(t, err)
+			require.NoError(t, response.Body.Close())
+			assert.Equal(t, http.StatusOK, response.StatusCode)
+			assert.Equal(t, tc.want, <-receivedAgent)
+		})
 	}
 }
 

@@ -194,7 +194,7 @@ func TestProbeRequestUsesConfiguredProtocolAndOutputBudget(t *testing.T) {
 
 func TestProbeClientMessageFixtures(t *testing.T) {
 	for _, protocol := range []string{ProbeProtocolChatCompletions, ProbeProtocolResponses} {
-		for _, client := range []string{ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode, ProbeClientDsh} {
+		for _, client := range []string{ProbeClientDefault, ProbeClientCodex, ProbeClientClaudeCode, ProbeClientOpenCode, ProbeClientDsh, "availability_check"} {
 			t.Run(protocol+"/"+client, func(t *testing.T) {
 				target := Target{Group: "team", Model: "model", ProbeTokenID: 7, ProbeProtocol: protocol, ProbeClient: client, MaxOutputTokens: 31}
 				req, err := newProbeRequest(context.Background(), target, "3000", "test-token")
@@ -229,7 +229,7 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 					assert.Equal(t, "Reply with one short word: OK", user["content"])
 				}
 				switch {
-				case client == ProbeClientDefault:
+				case client == ProbeClientDefault || client == "availability_check":
 					require.Len(t, messages, 1)
 					assert.NotContains(t, body, "instructions")
 				case client == ProbeClientCodex && protocol == ProbeProtocolResponses:
@@ -264,30 +264,40 @@ func TestProbeClientMessageFixtures(t *testing.T) {
 
 func TestOnlyMatchingLocalMonitorSetsUpstreamIdentity(t *testing.T) {
 	setupChannelStatusStore(t)
-	t.Setenv(TargetsEnv, `[{"group":"team","model":"model","probe_token_id":7,"probe_protocol":"responses","probe_client":"opencode"}]`)
-	for _, tc := range []struct {
-		name, address, agent, group, model, path string
-		token                                    int
-		match                                    bool
+	for _, client := range []struct {
+		name, userAgent string
 	}{
-		{"monitor", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, true},
-		{"external", "192.0.2.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, false},
-		{"other key", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 9, false},
-		{"other model", "127.0.0.1:8100", probeUserAgent, "team", "another", "/v1/responses", 7, false},
-		{"other group", "127.0.0.1:8100", probeUserAgent, "another", "model", "/v1/responses", 7, false},
-		{"other protocol", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/chat/completions", 7, false},
-		{"ordinary client", "127.0.0.1:8100", "browser", "team", "model", "/v1/responses", 7, false},
+		{ProbeClientOpenCode, "NewAPI-StatusProbe"},
+		{"availability_check", "NewAPI-AvailabilityCheck/1.0"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
-			req.RemoteAddr = tc.address
-			req.Header.Set("User-Agent", tc.agent)
-			header := make(http.Header)
-			MarkProbeUpstream(req, tc.token, tc.group, tc.model, header)
-			if tc.match {
-				assert.Equal(t, http.Header{"User-Agent": []string{probeUserAgent}}, header)
-			} else {
-				assert.Empty(t, header)
+		t.Run(client.name, func(t *testing.T) {
+			t.Setenv(TargetsEnv, fmt.Sprintf(`[{"group":"team","model":"model","probe_token_id":7,"probe_protocol":"responses","probe_client":%q}]`, client.name))
+			for _, tc := range []struct {
+				name, address, agent, group, model, path string
+				token                                    int
+				match                                    bool
+			}{
+				{"monitor", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, true},
+				{"external", "192.0.2.1:8100", probeUserAgent, "team", "model", "/v1/responses", 7, false},
+				{"other key", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/responses", 9, false},
+				{"other model", "127.0.0.1:8100", probeUserAgent, "team", "another", "/v1/responses", 7, false},
+				{"other group", "127.0.0.1:8100", probeUserAgent, "another", "model", "/v1/responses", 7, false},
+				{"other protocol", "127.0.0.1:8100", probeUserAgent, "team", "model", "/v1/chat/completions", 7, false},
+				{"ordinary client", "127.0.0.1:8100", "browser", "team", "model", "/v1/responses", 7, false},
+				{"public availability header", "127.0.0.1:8100", "NewAPI-AvailabilityCheck/1.0", "team", "model", "/v1/responses", 7, false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+					req.RemoteAddr = tc.address
+					req.Header.Set("User-Agent", tc.agent)
+					header := make(http.Header)
+					MarkProbeUpstream(req, tc.token, tc.group, tc.model, header)
+					if tc.match {
+						assert.Equal(t, http.Header{"User-Agent": []string{client.userAgent}}, header)
+					} else {
+						assert.Empty(t, header)
+					}
+				})
 			}
 		})
 	}
