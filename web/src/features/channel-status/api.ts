@@ -79,6 +79,10 @@ function normalizeObservations(
     }
     observations.push({
       id: sample.id,
+      model:
+        typeof sample.model === 'string'
+          ? sample.model.trim() || undefined
+          : undefined,
       source: sample.source,
       status: sample.status,
       observed_at: at,
@@ -158,11 +162,13 @@ function normalizeData(value: unknown): ChannelStatusData | undefined {
 }
 
 export async function getChannelStatus(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  scope?: 'group'
 ): Promise<ChannelStatusResponse> {
   const res = await api.get<ChannelStatusResponse>('/api/channel-status', {
     signal,
     disableDuplicate: true,
+    ...(scope && { params: { scope } }),
   })
   return {
     success: res.data?.success === true,

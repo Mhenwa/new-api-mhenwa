@@ -22,6 +22,7 @@ export type ChannelStatusSource = 'real' | 'probe' | 'none'
 
 export interface ChannelObservation {
   id: string
+  model?: string
   source: 'real' | 'probe'
   status: 'healthy' | 'degraded' | 'error'
   observed_at: number

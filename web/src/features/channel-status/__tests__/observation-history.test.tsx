@@ -83,7 +83,12 @@ describe('individual observation history', () => {
   })
 
   it('keeps an error red without a measured first token and excludes placeholders from success rate', async () => {
-    const failed = { ...next, status: 'error' as const, ttft_ms: undefined }
+    const failed = {
+      ...next,
+      model: 'mhenwa-reasoner',
+      status: 'error' as const,
+      ttft_ms: undefined,
+    }
     const user = userEvent.setup()
     render(
       <RouteHistory
@@ -114,7 +119,9 @@ describe('individual observation history', () => {
     firstTokenBars[0].focus()
     await user.keyboard('{End}')
     expect(firstTokenBars[29]).toHaveFocus()
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Error')
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      /Error.*Model: mhenwa-reasoner/
+    )
   })
 
   it('shows no success percentage for an empty raw history', () => {

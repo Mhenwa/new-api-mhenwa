@@ -24,11 +24,17 @@ import { getChannelStatus } from '../api'
 
 export const channelStatusQueryKey = ['channel-status'] as const
 
-export function useChannelStatus(options?: { enabled?: boolean }) {
+export function useChannelStatus(options?: {
+  enabled?: boolean
+  scope?: 'group'
+}) {
+  const scope = options?.scope
   return useQuery({
-    queryKey: channelStatusQueryKey,
+    queryKey: scope ? [...channelStatusQueryKey, scope] : channelStatusQueryKey,
     queryFn: async ({ signal }) => {
-      const response = requireServerSuccess(await getChannelStatus(signal))
+      const response = requireServerSuccess(
+        await getChannelStatus(signal, scope)
+      )
       if (!response.data) throw new Error('Missing channel status data')
       return response.data
     },

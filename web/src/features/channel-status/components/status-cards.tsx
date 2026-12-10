@@ -78,7 +78,9 @@ export function StatusCards(props: {
         return (
           <article
             key={`${target.group}\u0000${target.model}`}
-            aria-label={`${target.group} / ${target.model}`}
+            aria-label={
+              target.model ? `${target.group} / ${target.model}` : target.group
+            }
             className='min-w-0'
           >
             <Card
@@ -100,9 +102,11 @@ export function StatusCards(props: {
                       >
                         {target.group}
                       </h4>
-                      <p className='text-muted-foreground mt-1 font-mono text-xs leading-relaxed break-all'>
-                        {target.model}
-                      </p>
+                      {target.model && (
+                        <p className='text-muted-foreground mt-1 font-mono text-xs leading-relaxed break-all'>
+                          {t('Model')} <span>{target.model}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
                   <StatusBadge

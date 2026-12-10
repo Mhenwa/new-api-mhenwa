@@ -90,7 +90,7 @@ export function HistoryBars(props: { label: string; bars: HistoryBar[] }) {
           />
           <TooltipContent
             role='tooltip'
-            className='max-w-64 whitespace-pre-line'
+            className='max-w-64 wrap-anywhere whitespace-pre-line'
           >
             {bar.label || t('No observation')}
           </TooltipContent>

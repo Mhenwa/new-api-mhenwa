@@ -1143,6 +1143,126 @@ afterEach(() => {
 })
 
 describe('channel status page', () => {
+  it('shows real requests for different models and the fixed probe in one group card', async () => {
+    const route = statusResponse.data.targets[0]
+    const realRequest = {
+      id: 'chat-request',
+      model: route.model,
+      source: 'real',
+      status: 'healthy',
+      observed_at: route.observed_at,
+      order_ms: route.observed_at * 1000,
+      ttft_ms: route.ttft_ms,
+    }
+    const otherModelRequest = {
+      ...realRequest,
+      id: 'reasoner-request',
+      model: 'mhenwa-reasoner',
+      order_ms: realRequest.order_ms - 1,
+    }
+    const probe = {
+      ...realRequest,
+      id: 'probe-request',
+      model: 'probe-model',
+      source: 'probe',
+      order_ms: realRequest.order_ms - 2,
+    }
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          targets: [
+            {
+              ...route,
+              history: {
+                observations: [realRequest, otherModelRequest, probe],
+                real_samples: [realRequest, otherModelRequest],
+              },
+            },
+          ],
+        },
+      },
+    } as never)
+
+    renderPage()
+
+    const card = await screen.findByRole('article', {
+      name: 'standard / mhenwa-chat',
+    })
+    expect(screen.getAllByRole('article')).toHaveLength(1)
+    expect(within(card).getByText('3 observations')).toBeVisible()
+    const history = within(
+      within(card).getByRole('group', { name: 'Status history' })
+    )
+    expect(
+      history.getByRole('button', { name: /Real request.*Model: mhenwa-chat/s })
+    ).toBeVisible()
+    expect(
+      history.getByRole('button', {
+        name: /Real request.*Model: mhenwa-reasoner/s,
+      })
+    ).toBeVisible()
+    expect(
+      history.getByRole('button', { name: /Probe.*Model: probe-model/s })
+    ).toBeVisible()
+    const firstTokenHistory = within(
+      within(card).getByRole('group', {
+        name: 'Real request first-token history',
+      })
+    )
+    expect(
+      firstTokenHistory.getByRole('button', { name: /Model: mhenwa-reasoner/ })
+    ).toBeVisible()
+    expect(
+      firstTokenHistory.queryByRole('button', { name: /Model: probe-model/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('finds the group when searching for a model in its recent history', async () => {
+    const route = statusResponse.data.targets[0]
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          targets: [
+            {
+              ...route,
+              history: {
+                observations: [],
+                real_samples: [
+                  {
+                    id: 'reasoner-request',
+                    model: 'mhenwa-reasoner',
+                    source: 'real',
+                    status: 'healthy',
+                    observed_at: route.observed_at,
+                    order_ms: route.observed_at * 1000,
+                  },
+                ],
+              },
+            },
+            { ...route, group: 'premium' },
+          ],
+        },
+      },
+    } as never)
+    const user = userEvent.setup()
+
+    renderPage()
+
+    await screen.findByRole('article', { name: 'premium / mhenwa-chat' })
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search groups or models' }),
+      'mhenwa-reasoner'
+    )
+    expect(
+      screen.getByRole('article', { name: 'standard / mhenwa-chat' })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('article', { name: 'premium / mhenwa-chat' })
+    ).not.toBeInTheDocument()
+  })
+
   it('filters cards, summary and table by vendor and combines the filter with model search', async () => {
     const route = statusResponse.data.targets[0]
     const targets = [
@@ -1521,6 +1641,7 @@ describe('channel status page', () => {
     expect(api.get).toHaveBeenLastCalledWith('/api/channel-status', {
       signal: expect.any(AbortSignal),
       disableDuplicate: true,
+      params: { scope: 'group' },
     })
     expect(
       screen.getByRole('searchbox', { name: 'Search groups or models' })
@@ -1580,7 +1701,7 @@ describe('channel status page', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('loads the group/model route summary without exposing cache-rate data', async () => {
+  it('loads the group status summary without exposing cache-rate data', async () => {
     let resolveRequest!: (value: { data: typeof statusResponse }) => void
     vi.mocked(api.get).mockReturnValueOnce(
       new Promise((resolve) => {
@@ -1602,6 +1723,7 @@ describe('channel status page', () => {
     expect(api.get).toHaveBeenCalledWith('/api/channel-status', {
       signal: expect.any(AbortSignal),
       disableDuplicate: true,
+      params: { scope: 'group' },
     })
   })
 

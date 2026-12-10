@@ -22,7 +22,7 @@ import { getFirstResponseTimeColor } from '@/features/usage-logs/lib/format'
 import { formatNumber } from '@/lib/format'
 
 import { formatDuration, formatTimestamp } from '../lib/format'
-import type { ChannelHistory } from '../types'
+import type { ChannelHistory, ChannelObservation } from '../types'
 import { HistoryBars, type HistoryBar } from './history-bars'
 
 export function RouteHistory(props: {
@@ -56,6 +56,19 @@ export function RouteHistory(props: {
     degraded: t('High latency'),
     error: t('Error'),
   }
+  const observationLabel = (sample: ChannelObservation) => {
+    const source = sample.source === 'real' ? t('Real request') : t('Probe')
+    const lines = [
+      formatTimestamp(sample.observed_at, props.locale),
+      `${source} · ${labels[sample.status]}`,
+    ]
+    if (sample.model) lines.push(`${t('Model')}: ${sample.model}`)
+    lines.push(
+      `${t('First token')}: ${formatDuration(sample.ttft_ms)}`,
+      `${t('Total time')}: ${formatDuration(sample.latency_ms)}`
+    )
+    return lines.join('\n')
+  }
   for (const sample of realSamples) {
     let status: HistoryBar['status'] = 'no_data'
     let height: HistoryBar['height'] = 'empty'
@@ -74,7 +87,7 @@ export function RouteHistory(props: {
       key: sample.id,
       status,
       height,
-      label: `${formatTimestamp(sample.observed_at, props.locale)}\n${t('Real request')} · ${labels[sample.status]}\n${t('First token')}: ${formatDuration(sample.ttft_ms)}\n${t('Total time')}: ${formatDuration(sample.latency_ms)}`,
+      label: observationLabel(sample),
     })
   }
   for (const sample of observations) {
@@ -85,7 +98,7 @@ export function RouteHistory(props: {
       key: sample.id,
       status: sample.status,
       height,
-      label: `${formatTimestamp(sample.observed_at, props.locale)}\n${sample.source === 'real' ? t('Real request') : t('Probe')} · ${labels[sample.status]}\n${t('First token')}: ${formatDuration(sample.ttft_ms)}\n${t('Total time')}: ${formatDuration(sample.latency_ms)}`,
+      label: observationLabel(sample),
     })
   }
   const count = observations.length

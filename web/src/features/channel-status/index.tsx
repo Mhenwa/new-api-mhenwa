@@ -49,7 +49,7 @@ export function ChannelStatusPage() {
   const isAdmin = useAuthStore(
     (state) => (state.auth.user?.role ?? 0) >= ROLE.ADMIN
   )
-  const query = useChannelStatus()
+  const query = useChannelStatus({ scope: 'group' })
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const data = query.data
   const [search, setSearch] = useState('')
@@ -65,12 +65,18 @@ export function ChannelStatusPage() {
       ? targets
       : targets.filter((target) => (target.vendor ?? '') === selectedVendor)
   const normalizedSearch = search.trim().toLocaleLowerCase(locale)
+  const matchesSearch = (value: string) =>
+    value.toLocaleLowerCase(locale).includes(normalizedSearch)
   const visibleTargets = vendorTargets.filter(
     (target) =>
       !normalizedSearch ||
-      `${target.group} ${target.model}`
-        .toLocaleLowerCase(locale)
-        .includes(normalizedSearch)
+      matchesSearch(`${target.group} ${target.model}`) ||
+      target.history?.observations.some(
+        (sample) => sample.model && matchesSearch(sample.model)
+      ) ||
+      target.history?.real_samples.some(
+        (sample) => sample.model && matchesSearch(sample.model)
+      )
   )
   const resetFilters = () => {
     setSearch('')
@@ -92,9 +98,6 @@ export function ChannelStatusPage() {
       <EmptyState
         icon={Activity}
         title={t('No monitored routes')}
-        description={t(
-          'No group and model status targets are available for your account.'
-        )}
         className='min-h-[240px]'
       />
     )
@@ -133,16 +136,9 @@ export function ChannelStatusPage() {
           </div>
         )}
         <StatusSummary targets={vendorTargets} locale={locale} />
-        <section className='space-y-4' aria-label={t('Monitored routes')}>
+        <section className='space-y-4' aria-label={t('Groups')}>
           <div className='flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between'>
-            <div>
-              <h3 className='text-sm font-semibold'>
-                {t('Group and model status')}
-              </h3>
-              <p className='text-muted-foreground mt-1 text-xs'>
-                {t('Latest streaming observations for each group and model.')}
-              </p>
-            </div>
+            <h3 className='text-sm font-semibold'>{t('Groups')}</h3>
             <div className='flex flex-wrap items-center gap-2'>
               <InputGroup className='w-full sm:w-64'>
                 <InputGroupAddon>
