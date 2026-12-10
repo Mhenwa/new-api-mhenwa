@@ -1,9 +1,11 @@
 package channelstatus
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -28,6 +30,110 @@ for _, id in ipairs(redis.call('ZREVRANGE', KEYS[2], 0, 29)) do
 end
 return {observations, realSamples}
 `
+
+type GroupHistory struct {
+	ObservationLimit int      `json:"observation_limit"`
+	RealSampleLimit  int      `json:"real_sample_limit"`
+	Observations     []Sample `json:"observations"`
+	RealSamples      []Sample `json:"real_samples"`
+}
+
+// GetGroupHistory merges group traffic with retained observations for the
+// configured probe models. Model histories supply the probes and any older
+// real samples collected before group history was introduced.
+func GetGroupHistory(ctx context.Context, group string, probeModels []string, asOf time.Time) (GroupHistory, error) {
+	if !RedisAvailable() {
+		return GroupHistory{}, errors.New("channel status requires Redis")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	models := append([]string{""}, probeModels...)
+	commands := make([]*redis.Cmd, 0, len(models))
+	_, err := common.RDB.Pipelined(ctx, func(pipe redis.Pipeliner) error {
+		for _, model := range models {
+			commands = append(commands, queueRecentObservations(ctx, pipe, group, model))
+		}
+		return nil
+	})
+	if err != nil {
+		return GroupHistory{}, err
+	}
+	result := GroupHistory{ObservationLimit: observationLimit, RealSampleLimit: realSampleLimit,
+		Observations: []Sample{}, RealSamples: []Sample{}}
+	for i, command := range commands {
+		observations, realSamples, err := parseRecentObservations(command.Val())
+		if err != nil {
+			return GroupHistory{}, err
+		}
+		for j := range observations {
+			if observations[j].Model == "" {
+				observations[j].Model = models[i]
+			}
+		}
+		for j := range realSamples {
+			if realSamples[j].Model == "" {
+				realSamples[j].Model = models[i]
+			}
+		}
+		result.Observations = append(result.Observations, observations...)
+		result.RealSamples = append(result.RealSamples, realSamples...)
+	}
+	oldest := asOf.Add(-sampleTTL).Unix()
+	result.Observations = newestDistinctSamples(result.Observations, observationLimit, oldest)
+	result.RealSamples = newestDistinctSamples(result.RealSamples, realSampleLimit, oldest)
+	return result, nil
+}
+
+func (history GroupHistory) LatestStatus(group, fallbackModel string) TargetStatus {
+	if len(history.Observations) == 0 {
+		return resolveTargetStatus(Target{Group: group, Model: fallbackModel}, nil, nil)
+	}
+	sample := &history.Observations[0]
+	return statusFromSample(Target{Group: group, Model: sample.Model}, sample)
+}
+
+func newestDistinctSamples(samples []Sample, limit int, oldest int64) []Sample {
+	slices.SortStableFunc(samples, func(a, b Sample) int {
+		if order := cmp.Compare(b.OrderMS, a.OrderMS); order != 0 {
+			return order
+		}
+		return cmp.Compare(b.ID, a.ID)
+	})
+	seen := make(map[string]struct{}, min(limit, len(samples)))
+	kept := samples[:0]
+	for _, sample := range samples {
+		if _, duplicate := seen[sample.ID]; duplicate || sample.ObservedAt < oldest {
+			continue
+		}
+		seen[sample.ID] = struct{}{}
+		kept = append(kept, sample)
+		if len(kept) == limit {
+			break
+		}
+	}
+	return kept
+}
+
+func queueRecentObservations(ctx context.Context, pipe redis.Pipeliner, group, model string) *redis.Cmd {
+	return pipe.Eval(ctx, readObservationsScript, []string{
+		redisKey(group, model, "observations"),
+		redisKey(group, model, "real-samples"),
+		redisKey(group, model, "observation-data"),
+	})
+}
+
+func parseRecentObservations(value any) ([]Sample, []Sample, error) {
+	recent, ok := value.([]any)
+	if !ok || len(recent) != 2 {
+		return nil, nil, errors.New("invalid channel status observations")
+	}
+	observations, err := decodeHistoryObservations(recent[0], false)
+	if err != nil {
+		return nil, nil, err
+	}
+	realSamples, err := decodeHistoryObservations(recent[1], true)
+	return observations, realSamples, err
+}
 
 // HistoryBucket describes observed requests, not continuous service uptime.
 // Empty periods remain no_data, and mixed periods retain their failed samples.
@@ -123,26 +229,14 @@ func GetTargetHistory(ctx context.Context, target Target, windowSeconds int, asO
 	var recentValues *redis.Cmd
 	_, err := common.RDB.Pipelined(ctx, func(pipe redis.Pipeliner) error {
 		minuteValues = pipe.HMGet(ctx, redisKey(target.Group, target.Model, "history"), fields...)
-		recentValues = pipe.Eval(ctx, readObservationsScript, []string{
-			redisKey(target.Group, target.Model, "observations"),
-			redisKey(target.Group, target.Model, "real-samples"),
-			redisKey(target.Group, target.Model, "observation-data"),
-		})
+		recentValues = queueRecentObservations(ctx, pipe, target.Group, target.Model)
 		return nil
 	})
 	if err != nil {
 		return TargetHistory{}, err
 	}
 	values := minuteValues.Val()
-	recent, ok := recentValues.Val().([]any)
-	if !ok || len(recent) != 2 {
-		return TargetHistory{}, errors.New("invalid channel status observations")
-	}
-	result.Observations, err = decodeHistoryObservations(recent[0], false)
-	if err != nil {
-		return TargetHistory{}, err
-	}
-	result.RealSamples, err = decodeHistoryObservations(recent[1], true)
+	result.Observations, result.RealSamples, err = parseRecentObservations(recentValues.Val())
 	if err != nil {
 		return TargetHistory{}, err
 	}

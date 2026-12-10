@@ -179,3 +179,12 @@ func findTarget(targets []Target, group, model string) (Target, bool) {
 	}
 	return Target{}, false
 }
+
+func isMonitoredGroup(targets []Target, group string) bool {
+	for _, target := range targets {
+		if target.Group == group {
+			return true
+		}
+	}
+	return false
+}

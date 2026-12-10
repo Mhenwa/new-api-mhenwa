@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/bytedance/gopkg/util/gopool"
@@ -29,6 +32,7 @@ var (
 
 type Sample struct {
 	ID                string  `json:"id,omitempty"`
+	Model             string  `json:"model,omitempty"`
 	Status            string  `json:"status"`
 	Source            string  `json:"source"`
 	ObservedAt        int64   `json:"observed_at"`
@@ -250,12 +254,32 @@ func RecordRealSample(group, model string, tokenID int, sample Sample) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := findTarget(targets, group, model); !ok || isProbeToken(targets, tokenID) {
+	if model == "" || !isMonitoredGroup(targets, group) || isProbeToken(targets, tokenID) {
 		return nil
 	}
-	sample.Source = "real"
+	_, configuredModel := findTarget(targets, group, model)
+	// Both histories use the same observation ID so the group view can merge
+	// existing route history without counting a request twice.
+	if sample.ID == "" {
+		sample.ID, err = newObservationID()
+		if err != nil {
+			return err
+		}
+	}
+	// The read path only exposes model names currently available in the group.
+	// Keep the measurement even when its model label cannot be stored.
+	sample.Model = ""
+	if len(model) <= 255*utf8.UTFMax && utf8.RuneCountInString(model) <= 255 && !strings.ContainsFunc(model, unicode.IsControl) {
+		sample.Model = model
+	}
 	gopool.Go(func() {
-		if err := writeSample(context.Background(), group, model, "real", sample); err != nil {
+		if configuredModel {
+			if err := writeSample(context.Background(), group, model, "real", sample); err != nil {
+				common.SysLog(common.LogText("channel status real sample write failed: %v", err))
+			}
+		}
+		sample.activeRequestID = ""
+		if err := writeSample(context.Background(), group, "", "real", sample); err != nil {
 			common.SysLog(common.LogText("channel status real sample write failed: %v", err))
 		}
 	})
@@ -377,15 +401,23 @@ func RecordProbeSample(group, model string, sample Sample) error {
 	return writeSample(context.Background(), group, model, "probe", sample)
 }
 
+func newObservationID() (string, error) {
+	var identity [16]byte
+	if _, err := rand.Read(identity[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(identity[:]), nil
+}
+
 func writeSample(parent context.Context, group, model, source string, sample Sample) error {
 	sample.Source = source
 	sample.Status = classifySampleStatus(sample)
 	if sample.ID == "" {
-		var identity [16]byte
-		if _, err := rand.Read(identity[:]); err != nil {
+		id, err := newObservationID()
+		if err != nil {
 			return err
 		}
-		sample.ID = hex.EncodeToString(identity[:])
+		sample.ID = id
 	}
 	if sample.OrderMS == 0 {
 		sample.OrderMS = sample.ObservedAt * 1000

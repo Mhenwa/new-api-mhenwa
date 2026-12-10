@@ -61,7 +61,7 @@ function StatusRow(props: {
     <TableRow>
       <TableCell className='font-medium'>{props.target.group}</TableCell>
       <TableCell>
-        <span className='font-mono text-xs'>{props.target.model}</span>
+        <span className='font-mono text-xs'>{props.target.model || '—'}</span>
       </TableCell>
       <TableCell>
         <StatusBadge

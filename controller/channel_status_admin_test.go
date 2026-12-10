@@ -1,10 +1,12 @@
 package controller
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +48,8 @@ func TestChannelStatusHistoryAndEffectiveRatio(t *testing.T) {
 	require.NoError(t, db.Create(owner).Error)
 	for _, ability := range []model.Ability{
 		{Group: "workbuddy", Model: "visible-model", ChannelId: 1, Enabled: true},
+		{Group: "workbuddy", Model: "another-model", ChannelId: 1, Enabled: true},
+		{Group: "workbuddy", Model: "second-probe-model", ChannelId: 1, Enabled: true},
 		{Group: "hidden", Model: "hidden-model", ChannelId: 2, Enabled: true},
 		{Group: "default", Model: "disabled-model", ChannelId: 1, Enabled: false},
 	} {
@@ -160,6 +164,58 @@ func TestChannelStatusHistoryAndEffectiveRatio(t *testing.T) {
 		require.NotNil(t, history.SuccessRate)
 		assert.Equal(t, float64(50), *history.SuccessRate)
 		assert.NotContains(t, response.Body.String(), "hidden-model")
+	})
+	t.Run("group view merges all real models and shows one authorized group row", func(t *testing.T) {
+		groupTargets := append(slices.Clone(targets), channelstatus.Target{
+			Group: "workbuddy", Model: "second-probe-model", ProbeTokenID: 4, Vendor: "Visible vendor",
+		})
+		encoded, err := common.Marshal(groupTargets)
+		require.NoError(t, err)
+		t.Setenv(channelstatus.TargetsEnv, string(encoded))
+		now := time.Now()
+		require.NoError(t, channelstatus.RecordRealSample("workbuddy", "another-model", 7, channelstatus.Sample{
+			ID: "real-other-model", Status: "healthy", ObservedAt: now.Unix(), OrderMS: now.UnixMilli(), TTFTMs: 300, LatencyMs: 1000,
+		}))
+		previous := now.Add(-time.Second)
+		require.NoError(t, channelstatus.RecordRealSample("workbuddy", "removed-model", 7, channelstatus.Sample{
+			ID: "real-removed-model", Status: "error", ObservedAt: previous.Unix(), OrderMS: previous.UnixMilli(),
+		}))
+		require.NoError(t, channelstatus.RecordRealSample("hidden", "private-real-model", 8, channelstatus.Sample{
+			ID: "private-real-observation", Status: "error", ObservedAt: now.Unix(), OrderMS: now.UnixMilli(),
+		}))
+		for group, count := range map[string]int{"workbuddy": 2, "hidden": 1} {
+			require.Eventually(t, func() bool {
+				history, err := channelstatus.GetGroupHistory(context.Background(), group, nil, now)
+				return err == nil && len(history.RealSamples) == count
+			}, time.Second, time.Millisecond)
+		}
+		response := request("?scope=group")
+		require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+		var groupResult struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Targets []channelStatusGroupResponse `json:"targets"`
+			} `json:"data"`
+		}
+		require.NoError(t, common.Unmarshal(response.Body.Bytes(), &groupResult))
+		require.True(t, groupResult.Success)
+		require.Len(t, groupResult.Data.Targets, 1)
+		group := groupResult.Data.Targets[0]
+		assert.Equal(t, "workbuddy", group.Group)
+		assert.Equal(t, "another-model", group.Model)
+		assert.Equal(t, "Visible vendor", group.Vendor)
+		assert.Equal(t, 0.035, group.EffectiveRatio)
+		require.Len(t, group.History.Observations, 4)
+		assert.Equal(t, "real-other-model", group.History.Observations[0].ID)
+		assert.Equal(t, "real-removed-model", group.History.Observations[1].ID)
+		assert.Empty(t, group.History.Observations[1].Model)
+		assert.Empty(t, group.History.RealSamples[1].Model)
+		assert.Equal(t, "visible-model", group.History.Observations[2].Model)
+		assert.NotContains(t, response.Body.String(), "private-real-model")
+
+		legacy := request("")
+		require.Equal(t, http.StatusOK, legacy.Code, legacy.Body.String())
+		assert.NotContains(t, legacy.Body.String(), "real-other-model")
 	})
 }
 

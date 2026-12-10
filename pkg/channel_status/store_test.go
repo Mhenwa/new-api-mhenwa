@@ -655,9 +655,66 @@ func TestMonitoredScannerObservationPreservesStreamPayloadAndCompletion(t *testi
 	AttachRelayObserver(info)
 	assert.Nil(t, info.ChannelStatusOutput, "probe calls own their separate loopback observation")
 	info.TokenId = 7
-	info.OriginModelName = "unmonitored"
+	info.OriginModelName = "another-model"
+	AttachRelayObserver(info)
+	assert.NotNil(t, info.ChannelStatusOutput, "any model in the monitored group needs its own timing window")
+	info.UsingGroup = "unmonitored"
 	AttachRelayObserver(info)
 	assert.Nil(t, info.ChannelStatusOutput, "unmonitored traffic must not install an observer")
+}
+
+func TestGroupHistoryMergesRealRequestsAndFixedModelProbes(t *testing.T) {
+	setupChannelStatusStore(t)
+	target := testTarget()
+	ctx := context.Background()
+	base := time.Now().Add(-time.Minute)
+	otherModel := "another-model"
+	require.NoError(t, MarkRequestStarted(target.Group, otherModel, 7, "other-model-request", base))
+	require.NoError(t, RecordRealSample(target.Group, otherModel, 7, Sample{
+		ID: "other-real", Status: "error", ObservedAt: base.Unix(), OrderMS: base.UnixMilli(),
+	}))
+	require.Eventually(t, func() bool {
+		history, err := GetGroupHistory(ctx, target.Group, []string{target.Model}, time.Now())
+		return err == nil && len(history.Observations) == 1
+	}, time.Second, time.Millisecond)
+	due, err := targetNeedsProbe(ctx, target, time.Now())
+	require.NoError(t, err)
+	assert.True(t, due, "real traffic to another model cannot replace the fixed-model probe")
+
+	observed := base.Add(time.Second)
+	require.NoError(t, RecordProbeSample(target.Group, target.Model, Sample{
+		ID: "probe", Status: "healthy", ObservedAt: observed.Unix(), OrderMS: observed.UnixMilli(), TTFTMs: 100, LatencyMs: 200,
+	}))
+	completed := base.Add(2 * time.Second)
+	// Record a normal relay completion on the configured probe model. It is
+	// written into both histories, and the group must still count it once.
+	RecordRelayResult(&relaycommon.RelayInfo{
+		UsingGroup: target.Group, OriginModelName: target.Model, TokenId: 7,
+		RequestId: "configured-real", StartTime: completed, IsStream: true, FirstResponseTime: completed.Add(200 * time.Millisecond),
+	}, nil)
+	require.Eventually(t, func() bool {
+		history, err := GetTargetHistory(ctx, target, 3600, time.Now())
+		return err == nil && len(history.RealSamples) == 1
+	}, time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		history, err := GetGroupHistory(ctx, target.Group, nil, time.Now())
+		return err == nil && len(history.RealSamples) == 2
+	}, time.Second, time.Millisecond)
+
+	history, err := GetGroupHistory(ctx, target.Group, []string{target.Model}, time.Now())
+	require.NoError(t, err)
+	require.Len(t, history.Observations, 3)
+	assert.Equal(t, target.Model, history.Observations[0].Model)
+	assert.Equal(t, "real", history.Observations[0].Source)
+	assert.Equal(t, "probe", history.Observations[1].Source)
+	assert.Equal(t, target.Model, history.Observations[1].Model)
+	assert.Equal(t, otherModel, history.Observations[2].Model)
+	assert.Equal(t, "error", history.Observations[2].Status)
+	assert.Len(t, history.RealSamples, 2)
+	assert.Equal(t, "real", history.LatestStatus(target.Group, target.Model).Source)
+	sample, err := readSample(ctx, target.Group, otherModel, "real")
+	require.NoError(t, err)
+	assert.Nil(t, sample, "there is no per-model probe state for other models")
 }
 
 func TestRealResultMeasuresContentAndHidesFailureSpeed(t *testing.T) {

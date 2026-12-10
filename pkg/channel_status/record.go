@@ -110,7 +110,7 @@ func AttachRelayObserver(info *relaycommon.RelayInfo) {
 	if err != nil || isProbeToken(targets, info.TokenId) {
 		return
 	}
-	if _, ok := findTarget(targets, info.UsingGroup, info.OriginModelName); ok {
+	if info.OriginModelName != "" && isMonitoredGroup(targets, info.UsingGroup) {
 		info.ChannelStatusOutput = &streamOutputWindow{}
 	}
 }
