@@ -88,6 +88,7 @@ export function RouteHistory(props: {
       status,
       height,
       label: observationLabel(sample),
+      error: sample.status === 'error' ? sample : undefined,
     })
   }
   for (const sample of observations) {
@@ -99,6 +100,7 @@ export function RouteHistory(props: {
       status: sample.status,
       height,
       label: observationLabel(sample),
+      error: sample.status === 'error' ? sample : undefined,
     })
   }
   const count = observations.length
@@ -121,6 +123,7 @@ export function RouteHistory(props: {
         <HistoryBars
           label={t('Real request first-token history')}
           bars={firstTokenBars}
+          locale={props.locale}
         />
       </section>
       <section className='space-y-2' aria-label={t('Status history')}>
@@ -139,7 +142,11 @@ export function RouteHistory(props: {
               : `${formatNumber(successRate, props.locale)}%`}
           </strong>
         </div>
-        <HistoryBars label={t('Status history')} bars={statusBars} />
+        <HistoryBars
+          label={t('Status history')}
+          bars={statusBars}
+          locale={props.locale}
+        />
         <div className='text-muted-foreground flex items-center justify-between gap-2 text-[10px]'>
           <span>{t('Latest 60 observations')}</span>
           <span>{t('Current')}</span>
