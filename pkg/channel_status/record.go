@@ -31,9 +31,33 @@ func (window *streamOutputWindow) Observe(payload []byte, at time.Time) {
 	}
 	value := gjson.ParseBytes(payload)
 	content := false
+	snapshot := false
 	switch value.Get("type").String() {
-	case "response.output_text.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta", "response.refusal.delta", "response.function_call_arguments.delta":
+	case "response.output_text.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta", "response.refusal.delta", "response.function_call_arguments.delta", "response.custom_tool_call_input.delta":
 		content = value.Get("delta").String() != ""
+	case "response.output_text.done", "response.reasoning_text.done", "response.reasoning_summary_text.done":
+		snapshot = true
+		content = value.Get("text").String() != ""
+	case "response.refusal.done":
+		snapshot = true
+		content = value.Get("refusal").String() != ""
+	case "response.function_call_arguments.done":
+		snapshot = true
+		content = value.Get("arguments").String() != ""
+	case "response.custom_tool_call_input.done":
+		snapshot = true
+		content = value.Get("input").String() != ""
+	case "response.output_item.added", "response.output_item.done":
+		snapshot = true
+		content = hasResponsesOutputContent(value.Get("item"))
+	case "response.completed", "response.done", "response.incomplete":
+		snapshot = true
+		for _, item := range value.Get("response.output").Array() {
+			if hasResponsesOutputContent(item) {
+				content = true
+				break
+			}
+		}
 	case "content_block_delta":
 		for _, path := range []string{"delta.text", "delta.thinking", "delta.partial_json"} {
 			if value.Get(path).String() != "" {
@@ -68,11 +92,38 @@ func (window *streamOutputWindow) Observe(payload []byte, at time.Time) {
 	}
 	window.mu.Lock()
 	defer window.mu.Unlock()
+	// Some providers deliver complete output without deltas. Its arrival is
+	// measurable, but repeated snapshots must not extend a generation window.
+	if snapshot && !window.first.IsZero() {
+		return
+	}
 	if window.first.IsZero() {
 		window.first = at
 	}
 	window.last = at
 	window.frames++
+}
+
+func hasResponsesOutputContent(item gjson.Result) bool {
+	switch item.Get("type").String() {
+	case "function_call":
+		return item.Get("arguments").String() != ""
+	case "custom_tool_call":
+		return item.Get("input").String() != ""
+	case "message":
+		for _, part := range item.Get("content").Array() {
+			if part.Get("text").String() != "" || part.Get("refusal").String() != "" {
+				return true
+			}
+		}
+	case "reasoning":
+		for _, part := range item.Get("summary").Array() {
+			if part.Get("text").String() != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (window *streamOutputWindow) Snapshot() (first, last time.Time, frames int) {
@@ -145,8 +196,10 @@ func RecordRelayResult(info *relaycommon.RelayInfo, apiErr *types.NewAPIError) {
 		}
 	}
 	status := "healthy"
+	var failure *ObservationError
 	if outcome == perfmetrics.OutcomeFailure {
 		status = "error"
+		failure = relayFailureDetail(info, apiErr)
 	}
 	outputTokens := max(int64(0), info.PerformanceOutputTokens)
 	observationID := ""
@@ -165,6 +218,6 @@ func RecordRelayResult(info *relaycommon.RelayInfo, apiErr *types.NewAPIError) {
 	_ = RecordRealSample(info.UsingGroup, info.OriginModelName, info.TokenId, Sample{
 		ID: observationID, Status: status, ObservedAt: now.Unix(), OrderMS: now.UnixMilli(), StartedAt: started.Unix(), TTFTMs: ttftMs,
 		LatencyMs: latencyMs, TPS: tps, OutputTokens: &outputTokens, OutputRateVersion: outputRateVersion,
-		activeRequestID: activeRequestID,
+		ErrorDetail: failure, activeRequestID: activeRequestID,
 	})
 }

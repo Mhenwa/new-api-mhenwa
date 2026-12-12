@@ -171,6 +171,9 @@ func probeIfDue(ctx context.Context, target Target, now time.Time) error {
 	}
 	if probeErr != nil {
 		sample.Status = "error"
+		if !errors.As(probeErr, &sample.ErrorDetail) {
+			sample.ErrorDetail = &ObservationError{Code: "PROBE_FAILED", Message: "probe failed"}
+		}
 	}
 	if sample.ObservedAt == 0 {
 		sample.ObservedAt = time.Now().Unix()
@@ -203,7 +206,7 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 	sample := Sample{ID: lockValue, Source: "probe", StartedAt: started.Unix()}
 	token, err := model.GetTokenById(target.ProbeTokenID)
 	if err != nil || token == nil {
-		return sample, errors.New("probe token is unavailable")
+		return sample, &ObservationError{Code: "PROBE_TOKEN_UNAVAILABLE", Message: "probe token is unavailable"}
 	}
 	if err := ValidateProbeToken(token, target); err != nil {
 		return sample, err
@@ -219,12 +222,12 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 	port := os.Getenv("PORT")
 	if port == "" {
 		if common.Port == nil || *common.Port <= 0 {
-			return sample, errors.New("local API port is unavailable")
+			return sample, &ObservationError{Code: "PROBE_LOCAL_PORT_UNAVAILABLE", Message: "local API port is unavailable"}
 		}
 		port = strconv.Itoa(*common.Port)
 	}
 	if _, err := strconv.Atoi(port); err != nil {
-		return sample, errors.New("local API port is invalid")
+		return sample, &ObservationError{Code: "PROBE_LOCAL_PORT_INVALID", Message: "local API port is invalid"}
 	}
 	requestCtx, cancel := context.WithTimeout(parent, time.Duration(target.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -237,7 +240,7 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
-		return sample, errors.New("default HTTP transport is unavailable")
+		return sample, &ObservationError{Code: "PROBE_TRANSPORT_UNAVAILABLE", Message: "default HTTP transport is unavailable"}
 	}
 	transport = transport.Clone()
 	transport.Proxy = nil
@@ -261,14 +264,17 @@ func runProbe(parent context.Context, target Target, started time.Time, lockValu
 				return sample, errProbeCanceledByReal
 			}
 		}
-		return sample, errors.New("probe request failed")
+		if errors.Is(requestCtx.Err(), context.DeadlineExceeded) {
+			return sample, &ObservationError{Code: "PROBE_TIMEOUT", Message: "probe request timed out"}
+		}
+		return sample, &ObservationError{Code: "PROBE_REQUEST_FAILED", Message: "probe request failed"}
 	}
 	defer response.Body.Close()
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		sample.ObservedAt = time.Now().Unix()
 		sample.OrderMS = time.Now().UnixMilli()
 		sample.LatencyMs = time.Since(started).Milliseconds()
-		return sample, fmt.Errorf("probe returned HTTP %d", response.StatusCode)
+		return sample, probeHTTPError(response.Body, response.StatusCode)
 	}
 
 	measurement, err := readProbeStream(response.Body, target.ProbeProtocol)
@@ -400,7 +406,7 @@ func readProbeStream(body io.Reader, protocol string) (probeStreamMeasurement, e
 		}
 		eventBytes += len(line) + 1
 		if eventBytes > maxEventBytes {
-			return measurement, errors.New("probe stream read failed: event exceeds size limit")
+			return measurement, &ObservationError{Code: "PROBE_EVENT_TOO_LARGE", Message: "probe stream read failed: event exceeds size limit"}
 		}
 		field, value, _ := strings.Cut(line, ":")
 		value = strings.TrimPrefix(value, " ")
@@ -417,7 +423,10 @@ func readProbeStream(body io.Reader, protocol string) (probeStreamMeasurement, e
 	}
 	if !complete {
 		if err := scanner.Err(); err != nil {
-			return measurement, errors.New("probe stream read failed")
+			if errors.Is(err, context.DeadlineExceeded) {
+				return measurement, &ObservationError{Code: "PROBE_TIMEOUT", Message: "probe request timed out"}
+			}
+			return measurement, &ObservationError{Code: "PROBE_STREAM_READ_FAILED", Message: "probe stream read failed"}
 		}
 		// Preserve compatibility with endpoints whose final event ends at EOF
 		// rather than a blank line. Partial JSON or missing terminals still fail.
@@ -428,10 +437,10 @@ func readProbeStream(body io.Reader, protocol string) (probeStreamMeasurement, e
 		}
 	}
 	if !measurement.sawTerminal {
-		return measurement, errors.New("probe stream ended without a valid terminal event")
+		return measurement, &ObservationError{Code: "PROBE_MISSING_TERMINAL", Message: "probe stream ended without a valid terminal event"}
 	}
 	if measurement.firstContentAt.IsZero() {
-		return measurement, errors.New("probe completed without text output")
+		return measurement, &ObservationError{Code: "PROBE_NO_TEXT", Message: "probe completed without text output"}
 	}
 	return measurement, nil
 }
@@ -449,10 +458,10 @@ func (measurement *probeStreamMeasurement) inspectEvent(data, namedEvent, protoc
 	}
 	var chunk streamChunk
 	if !strings.HasPrefix(data, "{") || common.UnmarshalJsonStr(data, &chunk) != nil {
-		return false, errors.New("probe stream ended without a valid terminal event")
+		return false, &ObservationError{Code: "PROBE_INVALID_EVENT", Message: "probe stream ended without a valid terminal event"}
 	}
 	if chunk.Type == "error" || namedEvent == "error" || len(chunk.Error) > 0 && string(chunk.Error) != "null" {
-		return false, errors.New("probe stream reported an error")
+		return false, probeStreamFailure(data, "PROBE_STREAM_ERROR", "probe stream reported an error")
 	}
 	at := time.Now()
 	payload := []byte(data)
@@ -466,7 +475,7 @@ func (measurement *probeStreamMeasurement) inspectEvent(data, namedEvent, protoc
 	if protocol == ProbeProtocolResponses {
 		switch chunk.Type {
 		case "error", "response.error", "response.failed", "response.incomplete", "response.canceled", "response.cancelled":
-			return false, errors.New("probe stream reported an unsuccessful response")
+			return false, probeStreamFailure(data, "PROBE_RESPONSE_FAILED", "probe stream reported an unsuccessful response")
 		case "response.output_text.delta":
 			if chunk.Delta != "" && measurement.firstContentAt.IsZero() {
 				measurement.firstContentAt = at
@@ -474,7 +483,7 @@ func (measurement *probeStreamMeasurement) inspectEvent(data, namedEvent, protoc
 		case "response.completed", "response.done":
 			if chunk.Response == nil || chunk.Response.Status != "completed" ||
 				len(chunk.Response.Error) > 0 && string(chunk.Response.Error) != "null" {
-				return false, errors.New("probe stream reported an unsuccessful response")
+				return false, probeStreamFailure(data, "PROBE_RESPONSE_FAILED", "probe stream reported an unsuccessful response")
 			}
 			measurement.completionTokens = max(measurement.completionTokens, chunk.Response.Usage.OutputTokens)
 			measurement.sawTerminal = true
@@ -488,10 +497,18 @@ func (measurement *probeStreamMeasurement) inspectEvent(data, namedEvent, protoc
 			measurement.firstContentAt = at
 		}
 		if choice.FinishReason != nil {
-			if *choice.FinishReason != "stop" && *choice.FinishReason != "length" {
-				return false, errors.New("probe stream reported an unsuccessful finish")
+			switch *choice.FinishReason {
+			case "stop", "length":
+				measurement.sawTerminal = true
+			case "content_filter":
+				return false, &ObservationError{Code: "PROBE_FINISH_CONTENT_FILTER", Message: "probe stream reported an unsuccessful finish (content_filter)"}
+			case "tool_calls", "function_call":
+				return false, &ObservationError{Code: "PROBE_FINISH_TOOL_CALL", Message: "probe stream reported an unsuccessful finish (tool call)"}
+			case "error":
+				return false, &ObservationError{Code: "PROBE_FINISH_ERROR", Message: "probe stream reported an unsuccessful finish (error)"}
+			default:
+				return false, &ObservationError{Code: "PROBE_UNSUCCESSFUL_FINISH", Message: "probe stream reported an unsuccessful finish"}
 			}
-			measurement.sawTerminal = true
 		}
 	}
 	return false, nil
@@ -539,36 +556,36 @@ func releaseProbeLock(key, cancelKey, value string) {
 // tokens before persisting a target that could never run.
 func ValidateProbeToken(token *model.Token, target Target) error {
 	if token == nil || token.UserId <= 0 || token.Status != common.TokenStatusEnabled {
-		return errors.New("probe token must belong to an enabled non-admin user")
+		return &ObservationError{Code: "PROBE_TOKEN_OWNER_INVALID", Message: "probe token must belong to an enabled non-admin user"}
 	}
 	if token.ExpiredTime != -1 && token.ExpiredTime <= common.GetTimestamp() {
-		return errors.New("probe token is expired")
+		return &ObservationError{Code: "PROBE_TOKEN_EXPIRED", Message: "probe token is expired"}
 	}
 	if token.UnlimitedQuota || token.RemainQuota <= 0 {
-		return errors.New("probe token must have a finite positive quota")
+		return &ObservationError{Code: "PROBE_TOKEN_QUOTA_INVALID", Message: "probe token must have a finite positive quota"}
 	}
 	if token.Group != target.Group {
-		return errors.New("probe token must be fixed to its target group")
+		return &ObservationError{Code: "PROBE_TOKEN_GROUP_INVALID", Message: "probe token must be fixed to its target group"}
 	}
 	if !token.ModelLimitsEnabled || !token.GetModelLimitsMap()[target.Model] {
-		return errors.New("probe token must be limited to its target model")
+		return &ObservationError{Code: "PROBE_TOKEN_MODEL_INVALID", Message: "probe token must be limited to its target model"}
 	}
 	if token.AllowIps == nil || len(token.GetIpLimits()) != 1 {
-		return errors.New("probe token must be restricted to loopback only")
+		return &ObservationError{Code: "PROBE_TOKEN_IP_INVALID", Message: "probe token must be restricted to loopback only"}
 	}
 	allowedIP := strings.TrimSpace(token.GetIpLimits()[0])
 	if allowedIP != "127.0.0.1" && allowedIP != "127.0.0.1/32" {
-		return errors.New("probe token must be restricted to loopback only")
+		return &ObservationError{Code: "PROBE_TOKEN_IP_INVALID", Message: "probe token must be restricted to loopback only"}
 	}
 	user, err := model.GetUserById(token.UserId, false)
 	if err != nil || user == nil || user.Status != common.UserStatusEnabled {
-		return errors.New("probe token user is unavailable")
+		return &ObservationError{Code: "PROBE_TOKEN_USER_UNAVAILABLE", Message: "probe token user is unavailable"}
 	}
 	if user.Role >= common.RoleAdminUser {
-		return errors.New("probe token must belong to an enabled non-admin user")
+		return &ObservationError{Code: "PROBE_TOKEN_OWNER_INVALID", Message: "probe token must belong to an enabled non-admin user"}
 	}
 	if !service.IsUserSelectableGroup(user.Group, target.Group) {
-		return errors.New("probe token user cannot use the target group")
+		return &ObservationError{Code: "PROBE_TOKEN_GROUP_FORBIDDEN", Message: "probe token user cannot use the target group"}
 	}
 	return nil
 }

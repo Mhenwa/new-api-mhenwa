@@ -31,6 +31,11 @@ export interface ChannelObservation {
   ttft_ms?: number
   latency_ms?: number
   output_tokens?: number
+  error_detail?: {
+    code: string
+    message: string
+    status_code?: number
+  }
 }
 
 export interface ChannelHistory {

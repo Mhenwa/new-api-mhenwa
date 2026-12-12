@@ -31,18 +31,19 @@ var (
 )
 
 type Sample struct {
-	ID                string  `json:"id,omitempty"`
-	Model             string  `json:"model,omitempty"`
-	Status            string  `json:"status"`
-	Source            string  `json:"source"`
-	ObservedAt        int64   `json:"observed_at"`
-	OrderMS           int64   `json:"order_ms"`
-	StartedAt         int64   `json:"request_started_at,omitempty"`
-	TTFTMs            int64   `json:"ttft_ms,omitempty"`
-	LatencyMs         int64   `json:"latency_ms,omitempty"`
-	TPS               float64 `json:"tps,omitempty"`
-	OutputTokens      *int64  `json:"output_tokens"`
-	OutputRateVersion int     `json:"output_rate_version,omitempty"`
+	ID                string            `json:"id,omitempty"`
+	Model             string            `json:"model,omitempty"`
+	Status            string            `json:"status"`
+	Source            string            `json:"source"`
+	ObservedAt        int64             `json:"observed_at"`
+	OrderMS           int64             `json:"order_ms"`
+	StartedAt         int64             `json:"request_started_at,omitempty"`
+	TTFTMs            int64             `json:"ttft_ms,omitempty"`
+	LatencyMs         int64             `json:"latency_ms,omitempty"`
+	TPS               float64           `json:"tps,omitempty"`
+	OutputTokens      *int64            `json:"output_tokens"`
+	OutputRateVersion int               `json:"output_rate_version,omitempty"`
+	ErrorDetail       *ObservationError `json:"error_detail,omitempty"`
 	activeRequestID   string
 }
 
@@ -412,6 +413,9 @@ func newObservationID() (string, error) {
 func writeSample(parent context.Context, group, model, source string, sample Sample) error {
 	sample.Source = source
 	sample.Status = classifySampleStatus(sample)
+	if sample.Status != "error" {
+		sample.ErrorDetail = nil
+	}
 	if sample.ID == "" {
 		id, err := newObservationID()
 		if err != nil {

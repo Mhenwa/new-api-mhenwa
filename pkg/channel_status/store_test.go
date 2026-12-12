@@ -1,6 +1,7 @@
 package channelstatus
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,8 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
+	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -750,12 +753,67 @@ func TestRealResultMeasuresContentAndHidesFailureSpeed(t *testing.T) {
 			if failed {
 				assert.Equal(t, "error", sample.Status)
 				assert.Zero(t, sample.TPS)
+				assert.Equal(t, &ObservationError{Code: "STREAM_TIMEOUT", Message: "Stream timed out"}, sample.ErrorDetail)
 			} else {
 				assert.Equal(t, "healthy", sample.Status)
 				assert.Equal(t, float64(10), sample.TPS, "post-content terminal and settlement time is not generation")
+				assert.Nil(t, sample.ErrorDetail)
 			}
 		})
 	}
+}
+
+func TestGroupHistoryShowsControlledErrorDetails(t *testing.T) {
+	setupChannelStatusStore(t)
+	target := testTarget()
+	ctx := context.Background()
+	base := time.Now().Add(-time.Minute)
+	const secret = "sensitive-provider-text"
+
+	require.NoError(t, RecordProbeSample(target.Group, target.Model, Sample{
+		ID: "legacy-failure", Status: "error", ObservedAt: base.Unix(),
+	}))
+	// Scheduled probes receive the gateway's OpenAI envelope rather than the
+	// upstream body. The channel's top-level error code may become generic.
+	apiErr := service.RelayErrorHandler(ctx, &http.Response{
+		StatusCode: http.StatusUnauthorized,
+		Body:       io.NopCloser(strings.NewReader(`{"code":"INVALID_API_KEY","message":"Invalid API key"}`)),
+	}, false)
+	require.Equal(t, types.ErrorCodeBadResponseStatusCode, apiErr.GetErrorCode())
+	probeBody, err := common.Marshal(map[string]any{"error": apiErr.ToOpenAIError()})
+	require.NoError(t, err)
+	probeFailure := probeHTTPError(bytes.NewReader(probeBody), http.StatusUnauthorized)
+	require.EqualError(t, probeFailure, "HTTP 401: Invalid API key")
+	require.NoError(t, RecordProbeSample(target.Group, target.Model, Sample{
+		ID: "new-failure", Status: "error", ObservedAt: base.Add(time.Second).Unix(), ErrorDetail: probeFailure,
+	}))
+	_, streamFailure := readProbeStream(strings.NewReader("data: {\"choices\":[{\"finish_reason\":\"content_filter\"}]}\n\n"), ProbeProtocolChatCompletions)
+	var detail *ObservationError
+	require.ErrorAs(t, streamFailure, &detail)
+	assert.Equal(t, &ObservationError{Code: "PROBE_FINISH_CONTENT_FILTER", Message: "probe stream reported an unsuccessful finish (content_filter)"}, detail)
+	assert.Equal(t, &ObservationError{Code: "PROBE_HTTP_ERROR", Message: "Service Unavailable", StatusCode: http.StatusServiceUnavailable},
+		probeHTTPError(strings.NewReader(`{"code":"`+secret+`","message":"`+secret+`"}`), http.StatusServiceUnavailable))
+
+	RecordRelayResult(&relaycommon.RelayInfo{
+		UsingGroup: target.Group, OriginModelName: target.Model, TokenId: 7, RequestId: "failed-real", StartTime: base,
+	}, apiErr)
+	require.Eventually(t, func() bool {
+		history, err := GetGroupHistory(ctx, target.Group, []string{target.Model}, time.Now())
+		return err == nil && len(history.Observations) == 3
+	}, time.Second, time.Millisecond)
+
+	history, err := GetGroupHistory(ctx, target.Group, []string{target.Model}, time.Now())
+	require.NoError(t, err)
+	wantFailure := &ObservationError{Code: "INVALID_API_KEY", Message: "Invalid API key", StatusCode: http.StatusUnauthorized}
+	assert.Equal(t, "real", history.Observations[0].Source)
+	assert.Equal(t, wantFailure, history.Observations[0].ErrorDetail)
+	assert.Equal(t, "new-failure", history.Observations[1].ID)
+	assert.Equal(t, wantFailure, history.Observations[1].ErrorDetail)
+	assert.Equal(t, "legacy-failure", history.Observations[2].ID)
+	assert.Nil(t, history.Observations[2].ErrorDetail)
+	serialized, err := common.Marshal(probeHTTPError(strings.NewReader(`{"error":{"code":"INVALID_API_KEY","message":"`+secret+`"}}`), http.StatusUnauthorized))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"code":"INVALID_API_KEY","message":"Invalid API key","status_code":401}`, string(serialized))
 }
 
 func TestStoredLegacySpeedIsHiddenWithoutLosingAvailability(t *testing.T) {
