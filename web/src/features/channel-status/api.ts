@@ -77,6 +77,31 @@ function normalizeObservations(
     ) {
       continue
     }
+    let errorDetail: ChannelObservation['error_detail']
+    if (
+      sample.status === 'error' &&
+      sample.error_detail &&
+      typeof sample.error_detail === 'object' &&
+      !Array.isArray(sample.error_detail)
+    ) {
+      const detail = sample.error_detail as Record<string, unknown>
+      if (
+        typeof detail.code === 'string' &&
+        detail.code.trim().length > 0 &&
+        typeof detail.message === 'string' &&
+        detail.message.trim().length > 0
+      ) {
+        const statusCode = count(detail.status_code)
+        errorDetail = {
+          code: detail.code,
+          message: detail.message,
+          status_code:
+            statusCode != null && statusCode >= 400 && statusCode <= 599
+              ? statusCode
+              : undefined,
+        }
+      }
+    }
     observations.push({
       id: sample.id,
       model:
@@ -91,6 +116,7 @@ function normalizeObservations(
       ttft_ms: nonNegative(sample.ttft_ms),
       latency_ms: nonNegative(sample.latency_ms),
       output_tokens: count(sample.output_tokens),
+      error_detail: errorDetail,
     })
   }
   const seen = new Set<string>()
