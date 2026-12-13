@@ -1,7 +1,10 @@
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { api } from '@/lib/api'
+
+import { getChannelStatus } from '../api'
 import { RouteHistory } from '../components/route-history'
 import { formatTimestamp } from '../lib/format'
 import type { ChannelHistory } from '../types'
@@ -32,7 +35,10 @@ const probe = {
   ttft_ms: 250,
 }
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 describe('individual observation history', () => {
   it('draws adjacent completed observations with left padding and independent real samples', () => {
@@ -144,54 +150,82 @@ describe('individual observation history', () => {
     expect(screen.getByText('0 observations')).toBeVisible()
   })
 
-  it('opens the clicked failed probe and shows its recorded details', async () => {
-    const failedProbe = {
-      ...probe,
-      status: 'error' as const,
+  it.each([
+    {
+      source: 'probe' as const,
+      row: 'Status history',
+      label: 'Probe',
       model: 'gpt-probe',
-      ttft_ms: undefined,
-      latency_ms: 1280,
-      error_detail: {
-        status_code: 401,
-        code: 'INVALID_API_KEY',
-        message: 'Invalid API key',
-      },
-    }
-    const user = userEvent.setup()
-    render(
-      <RouteHistory
-        locale='en'
-        history={{
-          observation_limit: 60,
-          real_sample_limit: 30,
-          observations: [failedProbe, oldest],
-          real_samples: [oldest],
-        }}
-      />
-    )
-    const history = within(
-      screen.getByRole('group', { name: 'Status history' })
-    )
-    await user.click(
-      history.getByRole('button', { name: /Real request.*Healthy/ })
-    )
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    },
+    {
+      source: 'real' as const,
+      row: 'Real request first-token history',
+      label: 'Real request',
+      model: 'gpt-real',
+    },
+  ])(
+    'shows API error details when the $source bar is clicked',
+    async (test) => {
+      const failed = {
+        ...probe,
+        source: test.source,
+        status: 'error' as const,
+        model: test.model,
+        ttft_ms: undefined,
+        latency_ms: 1280,
+        error_detail: {
+          status_code: 401,
+          code: 'INVALID_API_KEY',
+          message: 'Invalid API key',
+        },
+      }
+      vi.spyOn(api, 'get').mockResolvedValueOnce({
+        data: {
+          success: true,
+          data: {
+            targets: [
+              {
+                group: 'standard',
+                model: test.model,
+                status: 'error',
+                source: test.source,
+                history: {
+                  observations: [failed, oldest],
+                  real_samples:
+                    test.source === 'real' ? [failed, oldest] : [oldest],
+                },
+              },
+            ],
+          },
+        },
+      } as never)
+      const response = await getChannelStatus(undefined, 'group')
+      const user = userEvent.setup()
+      render(
+        <RouteHistory locale='en' history={response.data?.targets[0].history} />
+      )
+      const history = within(screen.getByRole('group', { name: test.row }))
+      await user.click(
+        history.getByRole('button', { name: /Real request.*Healthy/ })
+      )
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    const failedBar = history.getByRole('button', { name: /Probe.*Error/ })
-    await user.click(failedBar)
-    const details = within(
-      await screen.findByRole('dialog', { name: 'Error details' })
-    )
-    expect(details.getByText('HTTP 401 · Invalid API key')).toBeVisible()
-    expect(details.getByText('INVALID_API_KEY')).toBeVisible()
-    expect(
-      details.getByText(formatTimestamp(failedProbe.observed_at, 'en'))
-    ).toBeVisible()
-    expect(details.getByText('Probe')).toBeVisible()
-    expect(details.getByText('gpt-probe')).toBeVisible()
-    expect(details.getByText('1.28 s')).toBeVisible()
-    expect(failedBar).toHaveAttribute('aria-expanded', 'true')
-  })
+      const failedBar = history.getByRole('button', { name: /Error/ })
+      await user.click(failedBar)
+      const details = within(
+        await screen.findByRole('dialog', { name: 'Error details' })
+      )
+      expect(details.getByText('HTTP 401 · Invalid API key')).toBeVisible()
+      expect(details.getByText('INVALID_API_KEY')).toBeVisible()
+      expect(
+        details.getByText(formatTimestamp(failed.observed_at, 'en'))
+      ).toBeVisible()
+      expect(details.getByText(test.label)).toBeVisible()
+      expect(details.getByText(test.model)).toBeVisible()
+      expect(details.getByText('1.28 s')).toBeVisible()
+      expect(failedBar).toHaveAttribute('aria-expanded', 'true')
+    }
+  )
 
   it('opens a historical error from the first-token row with the keyboard', async () => {
     const failed = { ...oldest, status: 'error' as const }
